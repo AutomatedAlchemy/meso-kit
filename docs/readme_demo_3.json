@@ -1,0 +1,130 @@
+{
+ "version": 1,
+ "lang": "en",
+ "size": [
+  1280,
+  720
+ ],
+ "fps": 30,
+ "duration_s": 9,
+ "title": "2D Ising model near the critical temperature (Tc = 2.269)",
+ "sync": {
+  "quantity": "t",
+  "from": null,
+  "to": null,
+  "segments": [
+   {
+    "until": 300,
+    "share": 0.35
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "field",
+   "source": "meso-kit:ising-video-1",
+   "rect": [
+    0.01,
+    0.1025,
+    0.3187,
+    0.4601
+   ],
+   "sync_column": "t",
+   "label": "T = 2.00, ordered, 50 x 50",
+   "field": {
+    "cmap": "gray",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": false,
+    "label": "spin"
+   }
+  },
+  {
+   "id": "b",
+   "kind": "field",
+   "source": "meso-kit:ising-video-1/film_T2.27",
+   "rect": [
+    0.3407,
+    0.1025,
+    0.3187,
+    0.4601
+   ],
+   "sync_column": "t",
+   "label": "T = 2.27, near Tc, 50 x 50",
+   "field": {
+    "cmap": "gray",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": false,
+    "label": "spin"
+   }
+  },
+  {
+   "id": "c",
+   "kind": "field",
+   "source": "meso-kit:ising-video-1/film_T2.60",
+   "rect": [
+    0.6713,
+    0.1025,
+    0.3187,
+    0.4601
+   ],
+   "sync_column": "t",
+   "label": "T = 2.60, disordered, 50 x 50",
+   "field": {
+    "cmap": "gray",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": false,
+    "label": "spin"
+   }
+  },
+  {
+   "id": "curve",
+   "kind": "curve",
+   "source": "meso-kit:ising-video-1",
+   "rect": [
+    0.01,
+    0.592,
+    0.98,
+    0.328
+   ],
+   "sync_column": "t",
+   "label": "magnitude of the magnetisation |M|",
+   "curve": {
+    "x": "t",
+    "y": "absM",
+    "xscale": 1,
+    "logx": false,
+    "logy": false,
+    "ghost": true,
+    "xlabel": "time in Metropolis sweeps",
+    "ylabel": "|M|",
+    "label": "T = 2.00",
+    "guides": [],
+    "series": [
+     {
+      "source": "meso-kit:ising-video-1/film_T2.27",
+      "y": "absM",
+      "label": "T = 2.27"
+     },
+     {
+      "source": "meso-kit:ising-video-1/film_T2.60",
+      "y": "absM",
+      "label": "T = 2.60"
+     }
+    ],
+    "legend_loc": "upper right"
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0.0,
+   "to": 700,
+   "text": "Hot start: domains grow below Tc, near Tc they fluctuate at all sizes, above Tc they vanish."
+  }
+ ],
+ "footer": ""
+}

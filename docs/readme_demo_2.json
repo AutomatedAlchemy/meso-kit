@@ -1,0 +1,119 @@
+{
+ "version": 1,
+ "lang": "en",
+ "size": [
+  1280,
+  720
+ ],
+ "fps": 30,
+ "duration_s": 9,
+ "title": "Phase field coarsening: Cahn-Hilliard vs Allen-Cahn",
+ "sync": {
+  "quantity": "log10_t",
+  "from": null,
+  "to": null,
+  "segments": []
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "field",
+   "source": "meso-kit:ch-video-1",
+   "rect": [
+    0.0828,
+    0.085,
+    0.3383,
+    0.495
+   ],
+   "sync_column": "log10_t",
+   "label": "Cahn-Hilliard (conserved), 256 x 256",
+   "field": {
+    "cmap": "RdBu_r",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": true,
+    "label": "order parameter c"
+   }
+  },
+  {
+   "id": "b",
+   "kind": "field",
+   "source": "meso-kit:ac-video-1",
+   "rect": [
+    0.5788,
+    0.085,
+    0.3383,
+    0.495
+   ],
+   "sync_column": "log10_t",
+   "label": "Allen-Cahn (not conserved), 256 x 256",
+   "field": {
+    "cmap": "RdBu_r",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": true,
+    "label": "order parameter c"
+   }
+  },
+  {
+   "id": "curve",
+   "kind": "curve",
+   "source": "meso-kit:ch-video-1",
+   "rect": [
+    0.01,
+    0.592,
+    0.98,
+    0.328
+   ],
+   "sync_column": "log10_t",
+   "label": "length scale L of the pattern",
+   "curve": {
+    "x": "t",
+    "y": "L_film",
+    "xscale": 1,
+    "logx": true,
+    "logy": true,
+    "ghost": true,
+    "xlabel": "time t in time units",
+    "ylabel": "L in lattice spacings",
+    "label": "Cahn-Hilliard",
+    "guides": [
+     {
+      "slope": 0.3333,
+      "label": "slope 1/3",
+      "series": 0,
+      "x_range": [
+       500,
+       10000
+      ]
+     },
+     {
+      "slope": 0.5,
+      "label": "slope 1/2",
+      "series": 1,
+      "x_range": [
+       50,
+       500
+      ]
+     }
+    ],
+    "series": [
+     {
+      "source": "meso-kit:ac-video-1",
+      "y": "L_film",
+      "label": "Allen-Cahn"
+     }
+    ],
+    "legend_loc": "lower right"
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0.0,
+   "to": 4.0,
+   "text": "Both start from noise and coarsen. Allen-Cahn is faster: L grows with slope 1/2, Cahn-Hilliard with slope 1/3."
+  }
+ ],
+ "footer": ""
+}

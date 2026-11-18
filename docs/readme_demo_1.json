@@ -1,0 +1,123 @@
+{
+ "version": 1,
+ "lang": "en",
+ "size": [
+  1280,
+  720
+ ],
+ "fps": 30,
+ "duration_s": 9,
+ "title": "Diffusion: explicit vs implicit Euler, same time step (r = 0.6)",
+ "sync": {
+  "quantity": "t",
+  "from": null,
+  "to": null,
+  "segments": [
+   {
+    "until": 14.0,
+    "share": 0.65
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "profile",
+   "source": "meso-kit:expl-video-1",
+   "rect": [
+    0.01,
+    0.085,
+    0.484,
+    0.495
+   ],
+   "sync_column": "t",
+   "label": "explicit Euler, r = 0.6",
+   "profile": {
+    "ylim": [
+     -0.6,
+     1.6
+    ],
+    "reference": true,
+    "xlabel": "x in µm",
+    "ylabel": "concentration c",
+    "legend_loc": "outside",
+    "legend": [
+     "calculation",
+     "exact (erf)"
+    ]
+   }
+  },
+  {
+   "id": "b",
+   "kind": "profile",
+   "source": "meso-kit:impl-video-1",
+   "rect": [
+    0.506,
+    0.085,
+    0.484,
+    0.495
+   ],
+   "sync_column": "t",
+   "label": "implicit Euler, r = 0.6",
+   "profile": {
+    "ylim": [
+     -0.6,
+     1.6
+    ],
+    "reference": true,
+    "xlabel": "x in µm",
+    "ylabel": "concentration c",
+    "legend": [
+     "calculation",
+     "exact (erf)"
+    ],
+    "legend_loc": "outside"
+   }
+  },
+  {
+   "id": "curve",
+   "kind": "curve",
+   "source": "meso-kit:expl-video-1",
+   "rect": [
+    0.01,
+    0.592,
+    0.98,
+    0.328
+   ],
+   "sync_column": "t",
+   "label": "largest |c| on the bar",
+   "curve": {
+    "x": "t",
+    "y": "max_abs_c",
+    "xscale": 1,
+    "logx": false,
+    "logy": false,
+    "ghost": true,
+    "xlabel": "time t in s",
+    "ylabel": "max |c|",
+    "label": "explicit Euler",
+    "guides": [],
+    "series": [
+     {
+      "source": "meso-kit:impl-video-1",
+      "y": "max_abs_c",
+      "label": "implicit Euler"
+     }
+    ]
+   }
+  }
+ ],
+ "captions": [
+  {
+   "from": 0.0,
+   "to": 14.0,
+   "text": "Explicit Euler zigzags and blows up above r = 0.5."
+  },
+  {
+   "from": 14.0,
+   "to": 40,
+   "text": "Implicit Euler stays smooth at the same step."
+  }
+ ],
+ "footer": ""
+}
