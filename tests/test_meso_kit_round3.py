@@ -1,4 +1,4 @@
-"""meso-kit: round 3 of the teaching polish (2026-11-14, items R3-M1 to R3-M5)."""
+"""meso-kit: film and check details, set 3."""
 import csv
 import importlib
 import importlib.util

@@ -1,18 +1,25 @@
 # meso_kit
 
-`meso-kit` (alias = skill name) holds small solvers for a materials simulation lecture and the diffusion experiments of the lab course: 1D diffusion with fits of
-measured profiles, Cahn-Hilliard and Allen-Cahn phase field, the 2D Ising model and kinetic
-Monte Carlo of vacancies. Each solver checks itself against a known result and writes a
-`film/` folder that simfilm turns into a video. See the build plan
-(Stufe 1c). The command list is the skill text: `python3 main.py --print-skill`.
+`meso-kit` (alias = skill name) holds small solvers for a materials simulation lecture and
+for diffusion lab experiments: 1D diffusion with fits of measured profiles, Cahn-Hilliard
+and Allen-Cahn phase field, the 2D Ising model and kinetic Monte Carlo of vacancies. Each
+solver checks itself against a known result and writes a `film/` folder that simfilm turns
+into a video. The command list is the skill text: `python3 main.py --print-skill`.
 
 ## What a new host needs
 
-- Nothing to install. The engine `meso-python` is the shared python
-  (`python3`: numpy, scipy, pandas, openpyxl,
-  matplotlib). `MESO_KIT_PYTHON` points to another python. `requirements.txt` lists versions.
-- `main.py doctor` checks the engine, free disk, the lecture folder and the Co-Al workbook.
+- `pip install -r requirements.txt` (cli-tools-kit, for `--install` only), then
+  `python3 main.py --install` (alias and skill), then `meso-kit setup-venv`.
+- The engine `meso-python` runs the solvers. Order: the variable `MESO_KIT_PYTHON`, else the
+  tool-owned venv `~/.local/share/meso-kit/venv` (`bin/python`), else an error that names
+  `meso-kit setup-venv`. `setup-venv` creates the venv with the python that runs `main.py`
+  and installs `requirements-engine.txt` (numpy, scipy, pandas, openpyxl, matplotlib, lower
+  bounds are the tested versions). It can be run again to update the packages.
+- `main.py doctor` names the engine it found, checks free disk and the skill. Two optional
+  inputs are reported only when given: `--lecture-dir DIR` (or `MESO_KIT_LECTURE_DIR`) and
+  `--data-file FILE` (or `MESO_KIT_DATA_FILE`). Neither has a default path.
 - `main.py --install` adds the alias and the skill. `--print-skill` prints the skill only.
+  The skill shows commands as the alias, never an interpreter path.
 
 ## Layout
 
@@ -21,8 +28,8 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 
 | File | Content |
 |---|---|
-| `main.py` | advertise guard, skill text, parser, one simrun Calculation per solver, `doctor` |
-| `simrun.py` | byte-identical copy of `../simrun/simrun.py`; never edit it here |
+| `main.py` | advertise guard, skill text, parser, engine resolution, `setup-venv`, one simrun Calculation per solver, `doctor` |
+| `simrun.py` | byte-identical copy of the simrun template of the kit family; never edit it here |
 | `worker.py` | runs in the run folder: dispatches on `job["calculation"]`, writes `summary.json` |
 | `meso_common.py` | check records, `write_film` (film/ contract), atomic CSV/npy writers |
 | `meso_expr.py` | whitelist evaluator for `--D "expr:..."` (AST walk, never `eval`); time/temperature units |
@@ -38,7 +45,7 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 - Run folders `~/meso-kit/runs/<name>-N/` (`MESO_KIT_RUNS`). `result.json` carries `values`,
   `outputs` (`film_dir` = `film`, ising also `film_dir_T2.60` ...) and `checks`.
   `collect` and every solver command exit 3 on a failed check.
-- `film/` after `../simrun/docs/common.md`: diffusion kind `profile` (with `reference.npy` = erf
+- `film/` after the film contract of the kit family: diffusion kind `profile` (with `reference.npy` = erf
   solution for constant D and step/slab start); phasefield, ising, kmc kind `field`
   (float32 (K, H, W)); `curves.csv` with `t` first, the sync column in it too, empty cells
   for values not computed. `meta.json` has German titles and notes and `curve_default`
@@ -49,8 +56,8 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   phasefield `unit_xy` and L columns `Gitterabständen`, ising `unit_xy` `Gitterplätzen`. ising:
   `field_values` [-1, 1], |M| after every sweep from sweep 0, a snapshot every
   `--film-every` sweeps plus the last; further `--film-T` in `film_T2.27/` ...
-- Diffusion notation follows the lecture scripts `fwd_euler.py` / `bwd_euler.py`
-  (part II): `r = D dt/dx^2`, `Nt = int(T/dt) + 1` (with a 1e-9 guard so that 0.3/0.1
+- Diffusion notation follows plain explicit/implicit Euler lecture scripts:
+  `r = D dt/dx^2`, `Nt = int(T/dt) + 1` (with a 1e-9 guard so that 0.3/0.1
   gives 4 points), D at half points `D((c_i + c_i+1)/2)`, implicit steps take D from the
   previous step. The explicit scheme never aborts. `first_nonmonotone_step` is the first
   step at which a monotone start is no longer monotone (null for a start that is not),
@@ -66,7 +73,7 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   note give the last frame's time. Without it an unstable
   explicit run (r > 0.5) films steps 0 to 2 x the blow-up step.
 
-## Decisions and measured numbers (2026-11-13, machine under load from other agents)
+## Decisions and measured numbers
 
 - Allen-Cahn time step. The stabilised semi-implicit step (A = 2, used for ch) slows
   Allen-Cahn by 1 + A dt: a disk shrank at 0.3 of the sharp-interface rate
@@ -89,11 +96,12 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   weighted quadratic fit of U4(32) − U4(16) over T = 2.19..2.35 (a straight line gave 2.25).
 - kmc: Γ is the total jump rate, D = Γa²/4 from <R²>(t) = 4Dt over common times up to
   0.75 · jumps / Γ, error from 20 walker groups.
-- Co-Al (diffusion lab course): every input is staged into `inputs/` under a fixed
-  name (`data.xlsx`, `init_profile.csv`), never into the kit; job.json keeps the original
-  path (`params.source_path`) and the sha256. Matano per sheet, mean D over
-  0.5-2.5 wt% Al, Arrhenius Q = 315 ± 12 kJ/mol, D0 = 4.8e-3 m²/s (report: 324 kJ/mol).
-  The data barely depend on c, so they test Arrhenius only; D(c) is tested synthetically.
+- Measured data files: every input is staged into `inputs/` under a fixed name
+  (`data.xlsx`, `init_profile.csv`), never into the kit; job.json keeps the original path
+  (`params.source_path`) and the sha256. A Co-Al diffusion couple (three sheets, anneals at
+  1100, 1200 and 1300 C) was the test case: Matano per sheet, mean D over 0.5-2.5 wt% Al,
+  Arrhenius Q = 315 ± 12 kJ/mol, D0 = 4.8e-3 m²/s. Those data barely depend on c, so they
+  test Arrhenius only; D(c) is tested synthetically.
 
 ## Limits
 
@@ -109,11 +117,14 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 ## Tests
 
 ```bash
-python3 -m pytest -q meso-kit
-MESO_KIT_SLOW=1 python3 -m pytest -q meso-kit
+python3 -m pytest -q -p no:cacheprovider
+MESO_KIT_SLOW=1 python3 -m pytest -q -p no:cacheprovider
 ```
 
-The default suite (about 15 s) runs small cases of every check, the expression evaluator,
-the film/ contract per solver through the CLI, and the comparison with the lecture scripts
-`fwd_euler.py`/`bwd_euler.py` (skipped when absent). The slow suite runs `accept --all` and
-the Co-Al fit (skipped when the workbook is absent).
+The default suite (about 45 s, offline, no venv needed: the tests use the python that runs
+them as engine) runs small cases of every check, the expression evaluator, the engine
+resolution and `setup-venv` with fakes, and the film/ contract per solver through the CLI.
+Two optional tests compare with lecture scripts `fwd_euler.py` and `bwd_euler.py` in the
+folder `MESO_KIT_LECTURE_DIR`. They are skipped without it. The slow suite runs
+`accept --all` and a three-sheet Co-Al fit on the workbook `MESO_KIT_DATA_FILE` (skipped
+without it).

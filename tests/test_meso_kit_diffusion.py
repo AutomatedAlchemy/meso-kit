@@ -1,7 +1,8 @@
-"""meso-kit: 1D diffusion solver (small cases of the brief's checks, lecture-script comparison)."""
+"""meso-kit: 1D diffusion solver (small cases of the brief's checks, optional comparison with lecture scripts via MESO_KIT_LECTURE_DIR)."""
 import importlib
 import importlib.util
 import math
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -12,7 +13,8 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 
 KIT_DIR = Path(__file__).resolve().parents[1]
-LECTURE_PY = (Path.home() / "lecture" / "python")
+# Optional: a folder with the lecture scripts fwd_euler.py and bwd_euler.py (not part of the kit).
+LECTURE_PY = Path(os.environ.get("MESO_KIT_LECTURE_DIR") or "/nonexistent")
 
 
 def _main():
@@ -163,7 +165,7 @@ def test_single_mode_amplification(scheme, factor):
 def _lecture_y(script):
     path = LECTURE_PY / script
     if not path.is_file():
-        pytest.skip(f"lecture script {path} not present")
+        pytest.skip("set MESO_KIT_LECTURE_DIR to a folder with fwd_euler.py and bwd_euler.py")
     mpl = pytest.importorskip("matplotlib")
     mpl.use("Agg")
     import matplotlib.pyplot as plt

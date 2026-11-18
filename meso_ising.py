@@ -2,9 +2,8 @@
 
 All temperatures of one lattice size run together as one array (nT, L, L). One sweep is
 two half-sweeps over the two sublattices of the checkerboard; within a half-sweep no two
-updated spins are neighbours, so the parallel update is exact Metropolis. Lecture:
-materials simulation lecture, part IV (Metropolis, Ising model, 50 x 50 lattice,
-1E7 Metropolis steps = 4000 sweeps).
+updated spins are neighbours, so the parallel update is exact Metropolis. Default size
+as in a typical lecture exercise: 50 x 50 lattice, 1E7 Metropolis steps = 4000 sweeps.
 
 Exact results used by the checks (Onsager):
   T_c = 2 / ln(1 + sqrt 2) = 2.26919
@@ -263,7 +262,7 @@ def run(params, outdir="."):
                         "therm": therm, "note": note}
                 mc.write_film(os.path.join(outdir, folder), meta, hist_rows, ["absM"], field=field,
                               curves=(["t", "absM"], dense))
-                film_dirs[f"film_dir" if k == 0 else f"film_dir_T{temps[i]:.2f}"] = folder
+                film_dirs["film_dir" if k == 0 else f"film_dir_T{temps[i]:.2f}"] = folder
     checks = checks_for(rows, jk_by_L)
     header = ["L", "T", "absM", "absM_err", "e", "e_err", "U4", "U4_err", "chi", "tau_int_absM",
               "onsager_absM", "onsager_e"]

@@ -808,7 +808,8 @@ def build_parser():
                          "arrhenius: ln D against 1/T; Q in kJ/mol and D0 with standard errors.")
     p.add_argument("data", metavar="DATA", help="CSV or XLSX file (copied into inputs/ of the run folder; the original "
                         "path is kept in job.json)")
-    p.add_argument("--method", required=True, choices=("erf", "matano", "layer", "arrhenius"))
+    p.add_argument("--method", required=True, choices=("erf", "matano", "layer", "arrhenius"),
+                   help="erf fit, Boltzmann-Matano, parabolic layer growth or Arrhenius")
     p.add_argument("--sheet", nargs="+", help="XLSX sheet name(s), or `all` (default: the first sheet)")
     p.add_argument("--x-col", help="position column (default: first column with 'pos' in its name)")
     p.add_argument("--c-col", help="concentration column (default: next numeric column)")
@@ -846,7 +847,7 @@ def build_parser():
     p.add_argument("--c0", type=float, default=0.0, help="mean concentration (default 0)")
     p.add_argument("--noise", type=float, default=0.05, help="initial noise amplitude (default 0.05)")
     p.add_argument("--kappa", type=float, default=1.0, help="gradient coefficient (default 1)")
-    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--seed", type=int, default=1, help="random seed (default 1)")
     p.add_argument("--frames", type=int, default=120, help="snapshots in film/, log-spaced (default 120)")
     p.set_defaults(func=cmd_phasefield)
 
@@ -858,7 +859,7 @@ def build_parser():
                    help="temperatures, or start:stop:step (default 2.0 2.27 2.6)")
     p.add_argument("--sweeps", type=int, default=4000, help="measured sweeps (default 4000)")
     p.add_argument("--therm", type=int, default=500, help="thermalisation sweeps (default 500)")
-    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--seed", type=int, default=1, help="random seed (default 1)")
     p.add_argument("--start", choices=("cold", "hot"), default="cold",
                    help="cold: all spins up (default); hot: random spins")
     p.add_argument("--frames", type=int, default=200,
@@ -878,7 +879,7 @@ def build_parser():
     p.add_argument("--nu", type=float, default=1e13, help="attempt frequency in 1/s (default 1e13)")
     p.add_argument("--rate", type=float, help="total jump rate Gamma in 1/s (overrides Eb, T, nu)")
     p.add_argument("--a", type=float, default=1.0, help="jump length in Å (default 1)")
-    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--seed", type=int, default=1, help="random seed (default 1)")
     p.add_argument("--frames", type=int, default=100, help="density maps in film/ (default 100)")
     p.set_defaults(func=cmd_kmc)
 

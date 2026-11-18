@@ -1,7 +1,6 @@
 """Kinetic Monte Carlo: random walk of single vacancies on a square lattice.
 
-Residence-time algorithm (lecture: materials simulation, part IV, kinetic
-Monte Carlo): a vacancy has four jumps of rate Gamma/4 each, so the total rate is Gamma.
+Residence-time algorithm (kinetic Monte Carlo): a vacancy has four jumps of rate Gamma/4 each, so the total rate is Gamma.
 Each step picks one of the four jumps (all equally likely) and advances the clock by
 dt = -ln(u)/Gamma, u uniform in (0, 1]. With Eb, T, nu: Gamma = nu exp(-Eb/(k_B T)).
 Diffusion coefficient in 2D: D = Gamma a^2 / 4. The vacancy's own D has no correlation

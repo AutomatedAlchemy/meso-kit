@@ -1,6 +1,8 @@
-"""meso-kit slow tests (MESO_KIT_SLOW=1): `accept --all` and the Co-Al fit on the real data.
+"""meso-kit slow tests (MESO_KIT_SLOW=1): `accept --all` and a fit of a measured data file.
 
-The Co-Al workbook is read in place from the lab-course folder and never copied into the kit.
+The fit test needs a diffusion-couple workbook with three sheets (Co-Al, anneals of 201 h at
+1100 C, 151 h at 1200 C, 76 h at 1300 C). Its path is MESO_KIT_DATA_FILE; without it the test
+is skipped. The file is read in place and never copied into the kit.
 """
 import json
 import os
@@ -12,7 +14,7 @@ import pytest
 
 KIT_DIR = Path(__file__).resolve().parents[1]
 MAIN = KIT_DIR / "main.py"
-COAL = (Path.home() / "coal-data" / "coal_diffusion_couple.xlsx")
+COAL = Path(os.environ.get("MESO_KIT_DATA_FILE") or "/nonexistent")
 
 pytestmark = pytest.mark.skipif(os.environ.get("MESO_KIT_SLOW") != "1",
                                 reason="slow: set MESO_KIT_SLOW=1")
@@ -58,7 +60,7 @@ def test_accept_all(env):
     print("total seconds", v["total_seconds"])
 
 
-@pytest.mark.skipif(not COAL.is_file(), reason="Co-Al workbook not present")
+@pytest.mark.skipif(not COAL.is_file(), reason="MESO_KIT_DATA_FILE not set")
 def test_coal_three_temperatures(env):
     pytest.importorskip("pandas")
     pytest.importorskip("openpyxl")

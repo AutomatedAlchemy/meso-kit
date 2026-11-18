@@ -19,7 +19,7 @@ but not fitted: its log-log slope stays well below the interface measure in the 
 windows (0.25 instead of 0.33 for ch).
 Replicas: R independent starts (seeds seed, seed+1, ...) run as one (R, n, n) array; the
 growth exponent is fitted to the replica mean of L(t). The film shows replica 0.
-Lecture: materials simulation, part IV (Allen-Cahn and Cahn-Hilliard equations).
+Equations: Allen-Cahn and Cahn-Hilliard.
 """
 from __future__ import annotations
 

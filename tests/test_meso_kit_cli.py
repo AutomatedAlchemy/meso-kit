@@ -68,7 +68,7 @@ def test_print_skill_shows_the_alias_and_installs_nothing(tmp_path):
     text = proc.stdout
     assert text.startswith("---\nname: meso-kit\n")
     assert "meso-kit setup-venv" in text
-    assert "/home/" not in text and "Py3EnvShare" not in text and str(MAIN) not in text
+    assert "/home/" not in text and str(MAIN) not in text and "bin/python" not in text
     assert "Diffusionsprofil auswerten" in text            # German triggers
     assert not (tmp_path / ".claude").exists()
 

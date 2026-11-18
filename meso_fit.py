@@ -5,7 +5,7 @@ Formulas
 - matano: Matano plane x_M from int_{-inf}^{x_M} (c_l - c) dx = int_{x_M}^{+inf} (c - c_r) dx;
           D(c') = -1/(2t) * int_{c_r}^{c'} (x - x_M) dc / (dc/dx at c'), c' in 10..90 % of the step.
 - layer: w^2 = k t through the origin; D = w^2 / (24 dx_Cu t) = k / (24 dx_Cu)
-         (Gl. 23 of the lab instructions).
+         (parabolic layer growth in a diffusion couple).
 - arrhenius: ln D = ln D0 - Q / (R T).
 """
 from __future__ import annotations

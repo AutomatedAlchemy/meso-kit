@@ -1,7 +1,6 @@
 """meso-kit: diffusion fit (erf, Boltzmann-Matano, layer growth, Arrhenius) on synthetic data."""
 import importlib
 import importlib.util
-import math
 import sys
 from pathlib import Path
 

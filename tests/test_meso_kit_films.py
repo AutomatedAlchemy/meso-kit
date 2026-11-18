@@ -1,4 +1,4 @@
-"""meso-kit: film folders for teaching videos (polish round of 2026-11-14, items M1 to M12)."""
+"""meso-kit: film folders for teaching videos."""
 import csv
 import importlib
 import importlib.util

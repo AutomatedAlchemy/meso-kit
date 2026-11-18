@@ -1,10 +1,10 @@
 """1D diffusion dc/dt = d/dx (D(c) dc/dx) with explicit, implicit and Crank-Nicolson steps.
 
-Notation as in the lecture scripts fwd_euler.py / bwd_euler.py (materials simulation lecture,
-part II): dt time step, T total time, Nt = int(T/dt + 1e-9) + 1 time points, t_i = i*dt, and
+Notation as in common lecture scripts for explicit and implicit Euler: dt time step, T total
+time, Nt = int(T/dt + 1e-9) + 1 time points, t_i = i*dt, and
 r = D*dt/dx^2. For constant D the explicit step is
     c_i(new) = c_i + r*(c_(i+1) - 2*c_i + c_(i-1)),
-the same update rule as y[i+1] = y[i]*(1 - 10*dt) in fwd_euler.py for one Fourier mode.
+the same update rule as y[i+1] = y[i]*(1 - 10*dt) of a plain explicit Euler script for one Fourier mode.
 D is taken at half points, D_(i+1/2) = D((c_i + c_(i+1))/2); implicit steps use D from
 the previous step.
 """
@@ -15,7 +15,7 @@ import os
 
 import numpy as np
 from scipy.linalg import solve_banded
-from scipy.special import erf, erfc
+from scipy.special import erf
 
 try:
     from . import meso_common as mc
