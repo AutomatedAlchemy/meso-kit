@@ -8,3 +8,4 @@
 #   pandas 2.3.1       diffusion fit: CSV and XLSX input
 #   openpyxl 3.1.5     diffusion fit: XLSX input
 #   matplotlib 3.10.5  diffusion fit: fit.png
+cli-tools-kit>=1.0,<2
