@@ -43,7 +43,7 @@ sed -i 's/Gitterabständen/lattice spacings/g; s/Zeiteinheiten/time units/g; s/G
 
 The three storyboards are [docs/readme_demo_1.json](docs/readme_demo_1.json) to
 `readme_demo_3.json` (1280 x 720, 9 s each). Render them with
-[simfilm](../simfilm) and join the three MP4 files with ffmpeg:
+simfilm and join the three MP4 files with ffmpeg:
 
 ```bash
 for i in 1 2 3; do simfilm render docs/readme_demo_$i.json --np 1 -o film$i.mp4; done
