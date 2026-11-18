@@ -60,22 +60,23 @@ def test_advertise_is_fast_and_complete():
     assert entry["skill_status"] in ("absent", "current", "stale")
 
 
-def test_print_skill_has_absolute_paths_and_installs_nothing(tmp_path):
+def test_print_skill_shows_the_alias_and_installs_nothing(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path))
     proc = subprocess.run([sys.executable, str(MAIN), "--print-skill"], capture_output=True,
                           text=True, timeout=30, env=env)
     assert proc.returncode == 0
     text = proc.stdout
     assert text.startswith("---\nname: meso-kit\n")
-    assert str(MAIN) in text
+    assert "meso-kit setup-venv" in text
+    assert "/home/" not in text and "Py3EnvShare" not in text and str(MAIN) not in text
     assert "Diffusionsprofil auswerten" in text            # German triggers
     assert not (tmp_path / ".claude").exists()
 
 
 @pytest.mark.parametrize("command, part", [
-    ("diffusion", "part II"), ("diffusion-fit", "diffusion experiment"), ("phasefield", "part IV"),
-    ("ising", "part IV"), ("kmc", "part IV")])
-def test_help_names_the_lecture_part(command, part):
+    ("diffusion", "Euler"), ("diffusion-fit", "Boltzmann-Matano"), ("phasefield", "phase field"),
+    ("ising", "Metropolis"), ("kmc", "residence-time")])
+def test_help_names_the_topic(command, part):
     proc = subprocess.run([sys.executable, str(MAIN), *command.split(), "--help"],
                           capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0
@@ -167,7 +168,7 @@ def film_contract(folder: Path):
         with open(folder / "curves.csv", newline="") as handle:
             header = next(csv.reader(handle))
         assert header[0] == "t"                                   # common.md, every kind
-        assert meta["sync_default"] in header                     # additions of 2026-11-14
+        assert meta["sync_default"] in header                   
         assert meta.get("curve_default") in header[1:]
     return meta, body
 

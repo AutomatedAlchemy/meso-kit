@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""meso-kit: small solvers for a materials simulation lecture and the diffusion
-experiments of the lab course: 1D diffusion with explicit/implicit/Crank-Nicolson steps
+"""meso-kit: small solvers for a materials simulation lecture and for diffusion lab
+experiments: 1D diffusion with explicit/implicit/Crank-Nicolson steps
 and fits of measured profiles, Cahn-Hilliard and Allen-Cahn phase field, the 2D Ising
 model and kinetic Monte Carlo of vacancies.
 
 Standard library only (Python 3.9+). Each command writes a run folder through simrun
 (~/meso-kit/runs, env MESO_KIT_RUNS) and runs worker.py with the engine python
-meso-python (env MESO_KIT_PYTHON). Every run checks itself against a known
+meso-python: the variable MESO_KIT_PYTHON, else the tool-owned venv that `setup-venv`
+creates at ~/.local/share/meso-kit/venv. Every run checks itself against a known
 result and writes a film/ folder for simfilm.
 """
 from __future__ import annotations
@@ -22,9 +23,7 @@ KIT_VERSION = "0.1.0"
 SKILL_NAME = "meso-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
-SHARED_PYTHON = "python3"
-LECTURE_DIR = Path.home() / "lecture"
-COAL_XLSX = (Path.home() / "coal-data" / "coal_diffusion_couple.xlsx")
+ENGINE_REQUIREMENTS = SCRIPT_DIR / "requirements-engine.txt"
 
 METADATA = {
     "name": "meso-kit",
@@ -43,24 +42,26 @@ METADATA = {
     "skill_name": SKILL_NAME,
 }
 
-CMD = f"{SHARED_PYTHON} {SCRIPT_PATH}"
+CMD = "meso-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Small teaching solvers for a materials simulation lecture and the diffusion lab experiments — 1D diffusion with explicit, implicit and Crank-Nicolson steps (stability limit r = D dt/dx^2 <= 0.5, the step where the explicit scheme blows up, erf solution, concentration-dependent D(c)), evaluation of measured concentration profiles from CSV/XLSX (erf fit, Boltzmann-Matano with Matano plane and wt% to at% conversion, parabolic layer growth w^2 = k t, Arrhenius Q and D0), Cahn-Hilliard versus Allen-Cahn phase field (coarsening exponents 1/3 and 1/2), 2D Ising model with Metropolis (magnetisation, energy, Binder cumulant against Onsager), kinetic Monte Carlo of vacancies (D = Gamma a^2/4); every run checks itself and writes a film/ folder that simfilm turns into a video. Use when the user asks "explicit vs implicit Euler for diffusion", "show the diffusion scheme going unstable", "fit D from this diffusion profile", "Boltzmann-Matano analysis of the Co-Al data", "activation energy from D at three temperatures", "layer growth constant", "Cahn-Hilliard simulation", "Allen-Cahn vs Cahn-Hilliard", "Ising model at Tc", "Binder cumulant", "kinetic Monte Carlo random walk"; German "Diffusionsprofil auswerten", "Boltzmann-Matano", "Matano-Ebene", "Aktivierungsenergie aus Arrhenius", "Schichtwachstum", "explizit gegen implizit", "Stabilitätsgrenze", "Phasenfeld", "Cahn-Hilliard", "Allen-Cahn", "Ising-Modell", "Binder-Kumulante", "kinetisches Monte Carlo", "Leerstellendiffusion simulieren". NOT for atomistic MD (lammps-kit), electron diffraction (em-kit), building crystal structures (atoms-kit) or making the video itself (simfilm).
+description: Small teaching solvers for a materials simulation lecture (diffusion, phase field, Monte Carlo) and for diffusion lab experiments — 1D diffusion with explicit, implicit and Crank-Nicolson steps (stability limit r = D dt/dx^2 <= 0.5, the step where the explicit scheme blows up, erf solution, concentration-dependent D(c)), evaluation of measured concentration profiles from CSV/XLSX (erf fit, Boltzmann-Matano with Matano plane and wt% to at% conversion, parabolic layer growth w^2 = k t, Arrhenius Q and D0), Cahn-Hilliard versus Allen-Cahn phase field (coarsening exponents 1/3 and 1/2), 2D Ising model with Metropolis (magnetisation, energy, Binder cumulant against Onsager), kinetic Monte Carlo of vacancies (D = Gamma a^2/4); every run checks itself and writes a film/ folder that simfilm turns into a video. Use when the user asks "explicit vs implicit Euler for diffusion", "show the diffusion scheme going unstable", "fit D from this diffusion profile", "Boltzmann-Matano analysis of a diffusion couple", "activation energy from D at three temperatures", "layer growth constant", "Cahn-Hilliard simulation", "Allen-Cahn vs Cahn-Hilliard", "Ising model at Tc", "Binder cumulant", "kinetic Monte Carlo random walk"; German "Diffusionsprofil auswerten", "Boltzmann-Matano", "Matano-Ebene", "Aktivierungsenergie aus Arrhenius", "Schichtwachstum", "explizit gegen implizit", "Stabilitätsgrenze", "Phasenfeld", "Cahn-Hilliard", "Allen-Cahn", "Ising-Modell", "Binder-Kumulante", "kinetisches Monte Carlo", "Leerstellendiffusion simulieren". NOT for atomistic MD (lammps-kit), electron diffraction (em-kit), building crystal structures (atoms-kit) or making the video itself (simfilm).
 ---
 
-# meso-kit — teaching solvers for a materials simulation lecture
+# meso-kit — teaching solvers for materials simulation
 
-Run it with the full paths below: the `meso-kit` alias exists only in the user's
-interactive shell. Every command writes a run folder in `~/meso-kit/runs/<name>-N/`
+Commands are shown as the alias `meso-kit`. In a shell without the alias, run
+`python3 main.py` from the kit's folder instead. The solvers run in an engine python with
+numpy and scipy: `MESO_KIT_PYTHON`, else the venv that `{CMD} setup-venv` creates. Every command writes a run folder in `~/meso-kit/runs/<name>-N/`
 (env `MESO_KIT_RUNS`), prints its checks and exits 3 when a check fails. Each run
 folder holds `result.json`, `summary.json` and a `film/` folder (simfilm input).
 
 ## Commands
 
 ```bash
-{CMD} doctor                                   # engine python, free disk, lecture folder, Co-Al data
+{CMD} setup-venv                               # once: create the engine venv (numpy, scipy, pandas, openpyxl, matplotlib)
+{CMD} doctor [--lecture-dir DIR] [--data-file FILE]   # engine python, free disk, optional input paths
 {CMD} diffusion [--length 1e-3 --nx 401 --time 3600 --D 1e-12 --scheme cn --r 0.4 --bc fixed --init step --frames 200 --film-until T]
 {CMD} diffusion fit DATA --method erf|matano|layer|arrhenius [...]
 {CMD} phasefield --model ch|ac [--n N --replicas R --steps N --dt 1 --c0 0 --noise 0.05 --kappa 1 --seed 1]
@@ -81,8 +82,8 @@ Every solver command takes `--name NAME`, `--json` (print result.json), `--detac
 {CMD} diffusion --scheme explicit --r 0.4 --name expl04
 {CMD} diffusion --scheme explicit --r 0.6 --name expl06
 {CMD} diffusion --scheme cn --D "expr:1e-13*exp(3*c)" --bc noflux
-# Co-Al diffusion couple (diffusion lab course): D(c) per temperature and Q
-{CMD} diffusion fit "{COAL_XLSX}" --method matano --sheet all --time 201h 151h 76h --temperature 1100C 1200C 1300C --to-atpct Co,Al --avg-range 0.5 2.5
+# diffusion couple measured at three temperatures (one sheet each): D(c) per temperature and Q
+{CMD} diffusion fit couple.xlsx --method matano --sheet all --time 201h 151h 76h --temperature 1100C 1200C 1300C --to-atpct Co,Al --avg-range 0.5 2.5
 {CMD} kmc --walkers 10000 --jumps 100 --Eb 0.5 --T 800
 ```
 
@@ -147,7 +148,7 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
 ## Notes
 
 - `diffusion`: grid x_i = i dx on [0, length], dt from `--dt` or `--r` (r = D_max dt/dx^2),
-  Nt = int(T/dt + 1e-9) + 1 time points as in the lecture scripts fwd_euler.py/bwd_euler.py
+  Nt = int(T/dt + 1e-9) + 1 time points as in plain Euler lecture scripts
   (the 1e-9 guards against round-down, 0.3/0.1 gives 4 points).
   `--D` is a number or `expr:` with c, numbers, + - * / **, exp, log, sqrt.
   `--init step|slab|FILE` (FILE: CSV with x in m and c, or one c per grid point).
@@ -192,8 +193,6 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   diffusion) so that t is the model time; ch the stabilised semi-implicit step.
 - `ising`: `--start cold` (default, all spins up, right for the checks) or `hot` (random,
   better for videos). |M| is the absolute value: an all-down lattice also gives |M| = 1.
-- Lecture material: `{LECTURE_DIR}` — part II (numerics of differential equations),
-  part IV (phase field, Monte Carlo).
 '''
 
 
@@ -233,8 +232,30 @@ import shutil  # noqa: E402
 simrun = _load_simrun()
 
 
+def venv_dir() -> Path:
+    """The tool-owned engine venv, outside the kit folder."""
+    return Path.home() / ".local" / "share" / "meso-kit" / "venv"
+
+
+def venv_python() -> Path:
+    return venv_dir() / "bin" / "python"
+
+
 def _engine_python():
-    return os.environ.get("MESO_KIT_PYTHON") or SHARED_PYTHON
+    """Engine order: MESO_KIT_PYTHON, else the tool-owned venv, else None (simrun then raises
+    an error that names `meso-kit setup-venv`)."""
+    env = os.environ.get("MESO_KIT_PYTHON")
+    if env:
+        return env
+    venv = venv_python()
+    return str(venv) if venv.is_file() else None
+
+
+def engine_source() -> str:
+    """Where the engine comes from: 'MESO_KIT_PYTHON', 'venv' or 'none'."""
+    if os.environ.get("MESO_KIT_PYTHON"):
+        return "MESO_KIT_PYTHON"
+    return "venv" if venv_python().is_file() else "none"
 
 
 KIT = simrun.Kit(
@@ -242,9 +263,9 @@ KIT = simrun.Kit(
     reset_files=("summary.json",),
     engines=[simrun.Engine("meso-python", _engine_python,
                            check_argv=["-c", "import numpy, scipy"],
-                           hint="meso-python is the shared python; set MESO_KIT_PYTHON to "
-                                "another python with numpy, scipy, pandas, openpyxl, matplotlib")],
-    setup_hint="set MESO_KIT_PYTHON to a python with numpy and scipy",
+                           hint=f"{CMD} setup-venv (or set MESO_KIT_PYTHON to a python with numpy, "
+                                "scipy, pandas, openpyxl, matplotlib)")],
+    setup_hint=f"{CMD} setup-venv",
     cmd=CMD,
 )
 simrun.load_package(KIT)
@@ -254,16 +275,14 @@ WORKER_FILES = ("worker.py", "meso_common.py", "meso_expr.py", "meso_diffusion.p
                 "meso_phasefield.py", "meso_ising.py", "meso_kmc.py", "meso_accept.py")
 
 LECTURE = {
-    "diffusion": "Lecture: materials simulation, part II (basics of differential equations and numerics; "
-                 "Python/fwd_euler.py and bwd_euler.py: explicit and implicit Euler).",
-    "fit": "Lab course: diffusion experiment: Boltzmann-Matano Gl. (10)-(15), "
-           "Arrhenius Gl. (16), layer growth Gl. (23): D = w^2 / (24 dx_Cu t).",
-    "phasefield": "Lecture: materials simulation, part IV (mesoscale): Allen-Cahn and "
-                  "Cahn-Hilliard equations.",
-    "ising": "Lecture: materials simulation, part IV (mesoscale): Metropolis algorithm, "
-             "Ising model on 50 x 50 with 1E7 Metropolis steps (= 4000 sweeps).",
-    "kmc": "Lecture: materials simulation, part IV (mesoscale): kinetic Monte Carlo "
-           "(residence-time algorithm, vacancy diffusion).",
+    "diffusion": "Topic: numerics of differential equations: explicit and implicit Euler, stability "
+                 "limit r = D dt/dx^2 <= 0.5.",
+    "fit": "Diffusion lab: Boltzmann-Matano analysis, Arrhenius law, parabolic layer growth "
+           "D = w^2 / (24 dx_Cu t).",
+    "phasefield": "Topic: mesoscale phase field, Allen-Cahn and Cahn-Hilliard equations.",
+    "ising": "Topic: Monte Carlo, Metropolis algorithm, Ising model on 50 x 50 with 1E7 Metropolis "
+             "steps (= 4000 sweeps).",
+    "kmc": "Topic: Monte Carlo, kinetic Monte Carlo (residence-time algorithm, vacancy diffusion).",
 }
 
 
@@ -627,18 +646,62 @@ def cmd_accept(args):
 def cmd_doctor(args):
     ok = True
     probe = simrun.probe_engine(KIT, "meso-python")
-    print(f"meso-python: {probe['cmd']} -> {'ok' if probe['ok'] else 'FAILED'}")
-    if not probe["ok"]:
+    source = engine_source()
+    if source == "none":
         ok = False
-        print(f"  {probe['output'].strip()[:300]}")
+        print("meso-python: none found (MESO_KIT_PYTHON is not set and "
+              f"{venv_dir()} does not exist)")
+        print(f"  Run: {CMD} setup-venv")
+    else:
+        print(f"meso-python: {probe['cmd']} ({source}) -> {'ok' if probe['ok'] else 'FAILED'}")
+        if not probe["ok"]:
+            ok = False
+            print(f"  {probe['output'].strip()[:300]}")
+            if source == "venv":
+                print(f"  Run: {CMD} setup-venv")
     space = simrun.free_space(KIT)
     print(f"runs:        {KIT.runs_root()} ({space['free_gb']:.1f} GB free"
           + (", below 30 GB" if space["warn"] else "") + ")")
     ok = ok and space["ok"]
-    print(f"lecture:     {LECTURE_DIR} ({'present' if LECTURE_DIR.is_dir() else 'absent'})")
-    print(f"Co-Al data:  {'present' if COAL_XLSX.is_file() else 'absent'} ({COAL_XLSX.name})")
+    lecture = args.lecture_dir or os.environ.get("MESO_KIT_LECTURE_DIR")
+    if lecture:
+        print(f"lecture dir: {lecture} ({'present' if Path(lecture).expanduser().is_dir() else 'absent'})")
+    data = args.data_file or os.environ.get("MESO_KIT_DATA_FILE")
+    if data:
+        print(f"data file:   {data} ({'present' if Path(data).expanduser().is_file() else 'absent'})")
     print(f"skill:       {_skill_status()} ({SKILL_FILE})")
     return 0 if ok else 1
+
+
+def _run_command(argv):
+    """Run a command with its output on the terminal; returns the exit code. Tests replace it."""
+    import subprocess
+    return subprocess.run(argv).returncode
+
+
+def cmd_setup_venv(args):
+    """Create the engine venv with the python that runs main.py and install the engine packages."""
+    if not ENGINE_REQUIREMENTS.is_file():
+        print(f"error: {ENGINE_REQUIREMENTS} is missing", file=sys.stderr)
+        return 1
+    venv = venv_dir()
+    if venv_python().is_file():
+        print(f"venv exists: {venv} (installing the engine packages again)")
+    else:
+        print(f"creating {venv} with {sys.executable}")
+        venv.parent.mkdir(parents=True, exist_ok=True)
+        code = _run_command([sys.executable, "-m", "venv", str(venv)])
+        if code != 0 or not venv_python().is_file():
+            print("error: python3 -m venv failed. On Debian or Ubuntu install the package "
+                  "python3-venv first.", file=sys.stderr)
+            return 1
+    code = _run_command([str(venv_python()), "-m", "pip", "install", "-r", str(ENGINE_REQUIREMENTS)])
+    if code != 0:
+        print(f"error: pip install failed. After a fix, run {CMD} setup-venv again.", file=sys.stderr)
+        return 1
+    print(f"engine ready: {venv_python()}")
+    print(f"check it with: {CMD} doctor")
+    return 0
 
 
 # ── skill and alias ─────────────────────────────────────────────────────────
@@ -698,8 +761,16 @@ def build_parser():
     parser.add_argument("--print-skill", action="store_true", help="print the skill text; installs nothing")
     sub = parser.add_subparsers(dest="command")
 
-    p = sub.add_parser("doctor", help="check the engine python, disk space and the data paths")
+    p = sub.add_parser("doctor", help="check the engine python, disk space and optional input paths")
+    p.add_argument("--lecture-dir", metavar="DIR",
+                   help="optional: a folder with lecture scripts to report (env MESO_KIT_LECTURE_DIR)")
+    p.add_argument("--data-file", metavar="FILE",
+                   help="optional: a measured data file to report (env MESO_KIT_DATA_FILE)")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("setup-venv", help="create the engine venv and install numpy, scipy, "
+                       "pandas, openpyxl, matplotlib into it")
+    p.set_defaults(func=cmd_setup_venv)
 
     p = _solver_parser(sub, "diffusion", "1D diffusion, explicit/implicit/Crank-Nicolson "
                        "(also: diffusion fit DATA)",
@@ -733,7 +804,7 @@ def build_parser():
                        "Evaluate measured diffusion data (CSV or XLSX).\n" + LECTURE["fit"]
                        + "\nerf: D and x0 by least squares with a 95 % interval.\n"
                          "matano: Boltzmann-Matano; several sheets with --temperature also give Q.\n"
-                         "layer: w^2 = k t; D = w^2/(24 dx_Cu t) (Gl. 23 of the lab instructions).\n"
+                         "layer: w^2 = k t; D = w^2/(24 dx_Cu t) (D = w^2 / (24 dx_Cu t)).\n"
                          "arrhenius: ln D against 1/T; Q in kJ/mol and D0 with standard errors.")
     p.add_argument("data", metavar="DATA", help="CSV or XLSX file (copied into inputs/ of the run folder; the original "
                         "path is kept in job.json)")
@@ -750,7 +821,7 @@ def build_parser():
                    help="Savitzky-Golay window as a fraction of the points (default 0.05)")
     p.add_argument("--avg-range", type=float, nargs=2, metavar=("LO", "HI"),
                    help="c range (units of the c column) for the mean D (default 10-90 %% of the step)")
-    p.add_argument("--dx-cu", type=float, help="layer: mole-fraction difference dx_Cu in Gl. 23")
+    p.add_argument("--dx-cu", type=float, help="layer: mole-fraction difference dx_Cu in D = w^2 / (24 dx_Cu t)")
     p.add_argument("--t-col", help="layer: time column")
     p.add_argument("--w-col", help="layer: layer thickness column")
     p.add_argument("--unit-t", default="s", choices=("s", "min", "h", "d"), help="layer: time unit")

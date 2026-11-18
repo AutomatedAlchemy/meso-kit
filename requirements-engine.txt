@@ -1,0 +1,8 @@
+# Engine packages for the solvers. `meso-kit setup-venv` installs them into the tool-owned
+# venv at ~/.local/share/meso-kit/venv. Python 3.11 or newer.
+# Lower bounds are the versions the kit was tested with.
+numpy>=2.2.6        # all solvers
+scipy>=1.17.1       # solve_banded, erf/erfc, ellipk, curve_fit, savgol_filter, scipy.fft
+pandas>=2.3.1       # diffusion fit: CSV and XLSX input
+openpyxl>=3.1.5     # diffusion fit: XLSX input
+matplotlib>=3.10.5  # diffusion fit: fit.png
