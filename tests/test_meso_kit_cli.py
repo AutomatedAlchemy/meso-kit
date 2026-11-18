@@ -1,0 +1,340 @@
+"""meso-kit: command line, run folders, result.json checks and the film/ contract of common.md."""
+import csv
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+KIT_DIR = Path(__file__).resolve().parents[1]
+MAIN = KIT_DIR / "main.py"
+
+
+def _main():
+    name = "meso_kit_test_cli_main"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, MAIN)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    e = dict(os.environ)
+    e.update({"MESO_KIT_RUNS": str(tmp_path / "runs"), "MESO_KIT_MIN_FREE_GB": "0",
+              "MESO_KIT_PYTHON": sys.executable, "OMP_NUM_THREADS": "1"})
+    monkeypatch.setenv("MESO_KIT_RUNS", e["MESO_KIT_RUNS"])
+    monkeypatch.setenv("MESO_KIT_MIN_FREE_GB", "0")
+    return e
+
+
+def cli(env, *args, check=None):
+    proc = subprocess.run([sys.executable, str(MAIN), *args], env=env, capture_output=True,
+                          text=True, timeout=120)
+    if check is not None:
+        assert proc.returncode == check, proc.stdout + proc.stderr
+    return proc
+
+
+def run_json(env, *args, code=0):
+    proc = cli(env, *args, "--json", check=code)
+    return json.loads(proc.stdout[proc.stdout.index("{"):])
+
+
+# ── no engine needed ────────────────────────────────────────────────────────
+
+def test_advertise_is_fast_and_complete():
+    t0 = time.time()
+    proc = subprocess.run([sys.executable, str(MAIN), "--advertise"], capture_output=True,
+                          text=True, timeout=10)
+    assert time.time() - t0 < 5
+    (entry,) = json.loads(proc.stdout)
+    assert entry["name"] == entry["alias"] == entry["skill_name"] == "meso-kit"
+    assert entry["capability"] == "simulation" and entry["tags"] == ["CLI"]
+    assert entry["skill_status"] in ("absent", "current", "stale")
+
+
+def test_print_skill_has_absolute_paths_and_installs_nothing(tmp_path):
+    env = dict(os.environ, HOME=str(tmp_path))
+    proc = subprocess.run([sys.executable, str(MAIN), "--print-skill"], capture_output=True,
+                          text=True, timeout=30, env=env)
+    assert proc.returncode == 0
+    text = proc.stdout
+    assert text.startswith("---\nname: meso-kit\n")
+    assert str(MAIN) in text
+    assert "Diffusionsprofil auswerten" in text            # German triggers
+    assert not (tmp_path / ".claude").exists()
+
+
+@pytest.mark.parametrize("command, part", [
+    ("diffusion", "part II"), ("diffusion-fit", "diffusion experiment"), ("phasefield", "part IV"),
+    ("ising", "part IV"), ("kmc", "part IV")])
+def test_help_names_the_lecture_part(command, part):
+    proc = subprocess.run([sys.executable, str(MAIN), *command.split(), "--help"],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0
+    assert part in proc.stdout
+
+
+def test_diffusion_fit_alias_parses():
+    main = _main()
+    args = main.build_parser().parse_args(["diffusion-fit", "x.csv", "--method", "erf"])
+    assert args.method == "erf"
+
+
+@pytest.mark.parametrize("args, message", [
+    (["diffusion", "--D", "expr:__import__('os')"], "only the functions"),
+    (["diffusion", "--dt", "1", "--r", "0.4"], "not both"),
+    (["diffusion", "--D", "expr:9**9**9"], "exponent"),
+    (["diffusion", "--D", "-1"], "finite and positive"),
+    (["diffusion", "--D", "expr:log(c)"], "finite and positive"),
+    (["diffusion", "--time", "1e400"], "time"),
+    (["diffusion", "--dt", "1e-30", "--nx", "11"], "time steps"),
+    (["diffusion", "--frames", "0"], "--frames"),
+    (["diffusion", "--init", "MISSING_EMPTY_CSV"], "no rows of numbers"),
+    (["phasefield", "--frames", "0"], "--frames"),
+    (["phasefield", "--steps", "-5"], "--steps"),
+    (["phasefield", "--model", "ac", "--n", "4096", "--replicas", "1"], "GB"),
+    (["ising", "--L", "15"], "even"),
+    (["ising", "--therm", "-10"], "--therm"),
+    (["ising", "--frames", "0"], "--frames"),
+    (["ising", "--T", "2.0", "--film-T", "9"], "not one of the --T"),
+    (["ising", "--L", "100000", "--sweeps", "40"], "GB"),
+    (["ising", "--sweeps", "100000000000"], "GB"),
+    (["kmc", "--frames", "0"], "--frames"),
+    (["kmc", "--T", "0"], "positive"),
+    (["kmc", "--Eb", "1000", "--T", "1"], "Gamma"),
+    (["kmc", "--rate", "0"], "--rate"),
+    (["kmc", "--rate", "-5"], "--rate"),
+    (["accept", "potts"], "unknown case"),
+])
+def test_usage_errors(env, args, message, tmp_path, capsys):
+    empty = tmp_path / "empty.csv"
+    empty.write_text("x,c\n")
+    args = [str(empty) if a == "MISSING_EMPTY_CSV" else a for a in args]
+    # in-process for speed: the checks run in main.py before any run folder or worker
+    code = _main().main(args)
+    out = capsys.readouterr()
+    assert code != 0
+    assert message in out.out + out.err
+    assert not (Path(env["MESO_KIT_RUNS"])).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
+# ── engine runs (small) ─────────────────────────────────────────────────────
+
+def film_contract(folder: Path):
+    """Check a film/ folder against common.md and return (meta, frame rows)."""
+    np = pytest.importorskip("numpy")
+    meta = json.loads((folder / "meta.json").read_text())
+    for key in ("version", "kit", "run", "title", "kind", "unit_t", "sync_default", "columns",
+                "field_label", "cmap", "vmin", "vmax", "extent", "unit_xy", "x_label", "y_label"):
+        assert key in meta, key
+    assert meta["version"] == 1 and meta["kit"] == "meso-kit"
+    assert meta["run"] == folder.parent.name
+    with open(folder / "frames.csv", newline="") as handle:
+        rows = list(csv.reader(handle))
+    header, body = rows[0], rows[1:]
+    assert header[:2] == ["frame", "t"]
+    assert [int(r[0]) for r in body] == list(range(len(body)))
+    times = [float(r[1]) for r in body]
+    assert times == sorted(times)
+    assert meta["sync_default"] in ["t"] + header[2:]
+    curve_header = []
+    if (folder / "curves.csv").exists():
+        with open(folder / "curves.csv", newline="") as handle:
+            curve_header = next(csv.reader(handle))
+    for col in meta["columns"]:
+        assert col in header or col in curve_header or col == "msd", col
+    k = len(body)
+    if meta["kind"] == "field":
+        field = np.load(folder / "field.npy")
+        assert field.dtype == np.float32 and field.ndim == 3 and field.shape[0] == k
+    elif meta["kind"] == "profile":
+        prof = np.load(folder / "profile.npy")
+        x = np.load(folder / "x.npy")
+        assert prof.dtype == np.float32 and prof.shape == (k, len(x))
+        if (folder / "reference.npy").exists():
+            assert np.load(folder / "reference.npy").shape == prof.shape
+    else:
+        pytest.fail(f"unexpected kind {meta['kind']}")
+    if (folder / "curves.csv").exists():
+        with open(folder / "curves.csv", newline="") as handle:
+            header = next(csv.reader(handle))
+        assert header[0] == "t"                                   # common.md, every kind
+        assert meta["sync_default"] in header                     # additions of 2026-11-14
+        assert meta.get("curve_default") in header[1:]
+    return meta, body
+
+
+def checks_by_name(result):
+    return {c["name"]: c for c in result["checks"]}
+
+
+def test_diffusion_run_and_film(env):
+    pytest.importorskip("numpy")
+    pytest.importorskip("scipy")
+    res = run_json(env, "diffusion", "--nx", "201", "--time", "1200", "--frames", "15",
+                   "--name", "dcn")
+    run = Path(res["run_dir"])
+    assert res["outputs"]["film_dir"] == "film"
+    meta, rows = film_contract(run / "film")
+    assert meta["kind"] == "profile" and len(rows) == 15
+    chk = checks_by_name(res)
+    assert chk["erf_max_error"]["status"] == "pass" and chk["erf_max_error"]["value"] < 1e-3
+    assert res["checks_summary"] == "pass"
+
+
+def test_explicit_unstable_runs_and_reports_the_step(env):
+    pytest.importorskip("scipy")
+    res = run_json(env, "diffusion", "--scheme", "explicit", "--r", "0.6", "--nx", "101",
+                   "--time", "36000", "--frames", "10")
+    assert (Path(res["run_dir"]) / "STATUS").read_text().strip() == "done"
+    stable = checks_by_name(res)["stable"]
+    assert stable["status"] == "warn" and stable["value"] == pytest.approx(0.6)
+    step = res["values"]["blow_up_step"]
+    assert 1 <= step <= 200 and f"step {step}" in stable["note"]
+    over = res["values"]["first_overshoot_step"]
+    assert 1 <= over < step and f"step {over}" in stable["note"]
+    film_contract(Path(res["run_dir"]) / "film")
+
+
+def test_explicit_unstable_film_covers_the_blow_up(env):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("scipy")
+    res = run_json(env, "diffusion", "--scheme", "explicit", "--r", "0.6", "--nx", "101",
+                   "--time", "36000", "--frames", "200")
+    v = res["values"]
+    step = v["blow_up_step"]
+    assert v["film_end_step"] == min(v["Nt"] - 1, 2 * step) < v["Nt"] - 1
+    folder = Path(res["run_dir"]) / "film"
+    with open(folder / "frames.csv", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert int(rows[-1]["step"]) == v["film_end_step"]
+    peak = np.abs(np.load(folder / "profile.npy")).max(axis=1)
+    # the growth shows: frames before the blow-up are bounded, the last ones exceed 2
+    assert (peak <= 2).sum() >= len(peak) // 3 and peak[-1] > 2
+
+
+def test_long_noflux_run_passes_against_the_finite_bar(env):
+    """Diffusion length 2 sqrt(D t) = 0.63 mm on a 1 mm bar: the free erf solution is off by
+    0.1, the mirror-image reference must still hold to 1e-3."""
+    pytest.importorskip("scipy")
+    res = run_json(env, "diffusion", "--init", "slab", "--bc", "noflux", "--time", "1e5",
+                   "--nx", "101", "--r", "2", "--frames", "4")
+    chk = checks_by_name(res)["erf_max_error"]
+    assert chk["status"] == "pass" and chk["value"] < 1e-3
+    assert "mirror images" in chk["note"]
+
+
+def test_input_file_with_space_and_umlaut_is_staged(env, tmp_path):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("pandas")
+    pytest.importorskip("matplotlib")
+    from math import erfc, sqrt
+    folder = tmp_path / "in dir"
+    folder.mkdir()
+    data = folder / "Profil Glühung 1.CSV"
+    x = np.linspace(0, 1000, 101)
+    data.write_text("position_um,c\n" + "".join(
+        f"{a},{0.5 * erfc((a - 500) * 1e-6 / (2 * sqrt(1e-12 * 7200)))}\n" for a in x),
+        encoding="utf-8")
+    res = run_json(env, "diffusion", "fit", str(data), "--method", "erf", "--unit-x", "um",
+                   "--time", "2h")
+    run = Path(res["run_dir"])
+    assert (run / "inputs" / "data.csv").is_file()
+    job = json.loads((run / "job.json").read_text())
+    assert job["params"]["source_path"] == str(data.resolve())
+    assert res["values"]["D_m2_s"] == pytest.approx(1e-12, rel=1e-3)
+
+
+def test_bad_column_gives_one_error_line(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "p.csv"
+    data.write_text("position_um,c\n0,1\n1,0.5\n2,0\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "erf", "--time", "2h",
+               "--x-col", "nope")
+    assert proc.returncode != 0
+    out = proc.stdout + proc.stderr
+    assert "error: diffusion-fit:" in out and "Traceback" not in out
+
+
+def test_collect_summary_missing_or_damaged(tmp_path):
+    main = _main()
+    with pytest.raises(main.simrun.SimrunError, match="missing"):
+        main.collect_summary(tmp_path, {})
+    (tmp_path / "summary.json").write_text("{not json")
+    with pytest.raises(main.simrun.SimrunError, match="cannot be read"):
+        main.collect_summary(tmp_path, {})
+
+
+def test_failing_check_exits_3(env):
+    """Crank-Nicolson on 21 points (dx = 50 um against 2 sqrt(D t) = 120 um) misses the
+    exact solution by 4.7e-3, above the 1e-3 limit."""
+    pytest.importorskip("scipy")
+    res = run_json(env, "diffusion", "--nx", "21", "--time", "3600", "--frames", "4", code=3)
+    assert checks_by_name(res)["erf_max_error"]["status"] == "fail"
+
+
+def test_diffusion_dc_noflux_from_file(env, tmp_path):
+    pytest.importorskip("scipy")
+    profile = tmp_path / "init.csv"
+    profile.write_text("x,c\n0,1\n0.0005,1\n0.00050001,0\n0.001,0\n")
+    res = run_json(env, "diffusion", "--init", str(profile), "--D", "expr:1e-13*exp(3*c)",
+                   "--bc", "noflux", "--nx", "101", "--time", "1800", "--frames", "5")
+    assert checks_by_name(res)["mass_conservation"]["status"] == "pass"
+    assert any(i["role"] == "init_profile" for i in res["provenance"]["inputs"])
+
+
+def test_phasefield_run_and_film(env):
+    pytest.importorskip("scipy")
+    res = run_json(env, "phasefield", "--model", "ch", "--n", "32", "--steps", "100",
+                   "--frames", "8")
+    meta, rows = film_contract(Path(res["run_dir"]) / "film")
+    assert meta["kind"] == "field"
+    chk = checks_by_name(res)
+    assert chk["mass_conservation"]["status"] == "pass"
+    assert chk["energy_never_increases"]["status"] == "pass"
+    assert chk["growth_exponent"]["status"] == "skip"           # run too short for the fit
+
+
+def test_ising_run_two_film_temperatures(env):
+    pytest.importorskip("scipy")
+    res = run_json(env, "ising", "--L", "8", "--T", "2.0", "2.6", "--sweeps", "200",
+                   "--therm", "40", "--frames", "10", "--film-T", "2.0", "2.6")
+    run = Path(res["run_dir"])
+    assert res["outputs"]["film_dir"] == "film"
+    assert res["outputs"]["film_dir_T2.60"] == "film_T2.60"
+    for folder in ("film", "film_T2.60"):
+        meta, rows = film_contract(run / folder)
+        assert meta["kind"] == "field" and meta["vmin"] == -1
+    assert (run / "observables.csv").is_file()
+
+
+def test_kmc_run_and_film(env):
+    pytest.importorskip("numpy")
+    res = run_json(env, "kmc", "--walkers", "400", "--jumps", "30", "--rate", "4",
+                   "--frames", "6")
+    meta, rows = film_contract(Path(res["run_dir"]) / "film")
+    assert meta["kind"] == "field" and len(rows) == 6
+    assert res["values"]["D_theory_A2_s"] == pytest.approx(1.0)
+
+
+def test_fit_erf_from_csv(env, tmp_path):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("pandas")
+    pytest.importorskip("matplotlib")
+    from math import erfc, sqrt
+    x = np.linspace(0, 1000, 201)                     # um
+    c = [0.5 * erfc((xi - 500) * 1e-6 / (2 * sqrt(1e-12 * 7200))) for xi in x]
+    data = tmp_path / "profile.csv"
+    data.write_text("position_um,c\n" + "".join(f"{a},{b}\n" for a, b in zip(x, c)))
+    res = run_json(env, "diffusion", "fit", str(data), "--method", "erf", "--unit-x", "um",
+                   "--time", "2h")
+    assert res["values"]["D_m2_s"] == pytest.approx(1e-12, rel=1e-3)
+    assert (Path(res["run_dir"]) / "fit.png").is_file()

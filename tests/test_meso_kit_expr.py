@@ -1,0 +1,130 @@
+"""meso-kit: the whitelist evaluator for D(c) and the unit parsers (standard library only)."""
+import importlib.util
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+KIT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _load(name, file):
+    spec = importlib.util.spec_from_file_location(name, KIT_DIR / file)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+mx = _load("meso_kit_test_expr_module", "meso_expr.py")
+
+
+@pytest.mark.parametrize("text, c, expected", [
+    ("1e-12", 0.3, 1e-12),
+    ("expr:1e-13*exp(3*c)", 0.5, 1e-13 * math.exp(1.5)),
+    ("2*c**2 - c/4 + 1", 2.0, 8.5),
+    ("-c + (+3)", 1.0, 2.0),
+    ("sqrt(c) * log(c + 1)", 4.0, 2.0 * math.log(5.0)),
+    ("expr: 1e-14 * exp(-2 * (c - 0.5) ** 2)", 0.5, 1e-14),
+    ("c**-2", 2.0, 0.25),
+    ("(c + 1)**2.5", 3.0, 32.0),
+    ("2**100", 0.0, 2.0 ** 100),
+])
+def test_allowed_forms(text, c, expected):
+    assert mx.compile_expr(text)(c) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("text", [
+    "__import__('os').system('true')",   # call of another function
+    "open('x')",
+    "x * 2",                             # unknown name
+    "math.exp(c)",                       # attribute access
+    "c.real",
+    "exp(c, 2)",                         # wrong arity
+    "exp(c=1)",
+    "c if c else 1",                     # conditional
+    "[c]",
+    "'abc'",                             # string constant
+    "True",
+    "c % 2",                             # operator outside the whitelist
+    "c // 2",
+    "lambda: 1",
+    "",
+    "1 +",
+    "9**9**9",                           # exponent is not a number: would hang as big ints
+    "c**(10**10)",
+    "(10**100)**(10**100)",
+    "2**1000",                           # |exponent| above 100
+    "c**c",
+    "1" * 400,                           # integer literal beyond float range
+])
+def test_rejected_forms(text):
+    with pytest.raises(mx.ExprError):
+        mx.parse_expr(text)
+
+
+def test_depends_on_c():
+    assert mx.depends_on_c("expr:1e-13*exp(3*c)")
+    assert not mx.depends_on_c("1e-12")
+
+
+def test_time_and_temperature_units():
+    assert mx.parse_time("201h") == 201 * 3600
+    assert mx.parse_time("30min") == 1800
+    assert mx.parse_time("3600") == 3600
+    assert mx.parse_temperature("1100C") == pytest.approx(1373.15)
+    assert mx.parse_temperature("1373K") == 1373
+    for bad in ("2 weeks", "-5h", "h"):
+        with pytest.raises(ValueError):
+            mx.parse_time(bad)
+    with pytest.raises(ValueError):
+        mx.parse_temperature("-300C")
+
+
+def test_parse_pair():
+    assert mx.parse_pair("Co,Al") == ("Co", "Al")
+    with pytest.raises(ValueError):
+        mx.parse_pair("Co")
+    with pytest.raises(ValueError):
+        mx.parse_pair("Co,Xx")
+
+
+def test_constants_are_floats_so_overflow_is_fast():
+    f = mx.compile_expr("1e300 * 1e300 * c")
+    assert f(1.0) == float("inf")
+    assert isinstance(mx.compile_expr("2**10")(0.0), float)
+
+
+def test_d_range():
+    assert mx.d_range("1e-12", 0.0, 1.0) == (1e-12, 1e-12)
+    lo, hi = mx.d_range("expr:1e-13*exp(3*c)", 0.0, 1.0)
+    assert lo == pytest.approx(1e-13) and hi == pytest.approx(1e-13 * math.exp(3))
+    for bad in ("-1", "expr:log(c)", "expr:c - 0.5", "expr:1/c", "expr:exp(1000*c)"):
+        with pytest.raises(ValueError):
+            mx.d_range(bad, 0.0, 1.0)
+
+
+def test_parse_time_refuses_infinite():
+    with pytest.raises(ValueError):
+        mx.parse_time("1e400")
+    with pytest.raises(ValueError):
+        mx.parse_time(float("inf"))
+
+
+def test_parse_temperature_list():
+    assert mx.parse_temperature_list(["2.0", "2.6"]) == [2.0, 2.6]
+    assert mx.parse_temperature_list(["2.20:2.34:0.007"])[-1] == pytest.approx(2.34)
+    assert len(mx.parse_temperature_list(["2.20:2.34:0.007"])) == 21
+    for bad in (["1:2:0"], ["2:1:0.1"], ["-1"], ["x"], ["1:2"], ["0:300:1"]):
+        with pytest.raises(ValueError):
+            mx.parse_temperature_list(bad)
+
+
+def test_read_numeric_rows(tmp_path):
+    f = tmp_path / "p.csv"
+    f.write_text("x;c\n0;1\n1e-3\t0\n\nnan,1\n")
+    assert mx.read_numeric_rows(f) == [[0.0, 1.0], [1e-3, 0.0]]
+    (tmp_path / "e.csv").write_text("x,c\n")
+    with pytest.raises(ValueError):
+        mx.read_numeric_rows(tmp_path / "e.csv")

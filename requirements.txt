@@ -1,0 +1,10 @@
+# meso-kit: main.py needs only the Python standard library (3.9+).
+# The workers run under the engine meso-python, by default the shared python:
+#   python3
+# (override with MESO_KIT_PYTHON). Nothing is installed by meso-kit itself.
+# Engine packages, as present in the shared python on 2026-11-13:
+#   numpy 2.2.6        all solvers
+#   scipy 1.17.1       solve_banded, erf/erfc, ellipk, curve_fit, savgol_filter, scipy.fft
+#   pandas 2.3.1       diffusion fit: CSV and XLSX input
+#   openpyxl 3.1.5     diffusion fit: XLSX input
+#   matplotlib 3.10.5  diffusion fit: fit.png

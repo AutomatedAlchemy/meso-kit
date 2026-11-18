@@ -1,0 +1,851 @@
+#!/usr/bin/env python3
+"""meso-kit: small solvers for a materials simulation lecture and the diffusion
+experiments of the lab course: 1D diffusion with explicit/implicit/Crank-Nicolson steps
+and fits of measured profiles, Cahn-Hilliard and Allen-Cahn phase field, the 2D Ising
+model and kinetic Monte Carlo of vacancies.
+
+Standard library only (Python 3.9+). Each command writes a run folder through simrun
+(~/meso-kit/runs, env MESO_KIT_RUNS) and runs worker.py with the engine python
+meso-python (env MESO_KIT_PYTHON). Every run checks itself against a known
+result and writes a film/ folder for simfilm.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+SCRIPT_PATH = Path(__file__).resolve()
+SCRIPT_DIR = SCRIPT_PATH.parent
+PACKAGE = "meso_kit"
+KIT_VERSION = "0.1.0"
+SKILL_NAME = "meso-kit"
+SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
+SKILL_FILE = SKILL_DIR / "SKILL.md"
+SHARED_PYTHON = "python3"
+LECTURE_DIR = Path.home() / "lecture"
+COAL_XLSX = (Path.home() / "coal-data" / "coal_diffusion_couple.xlsx")
+
+METADATA = {
+    "name": "meso-kit",
+    "capability": "simulation",
+    "domain": "mesoscale",
+    "desktop_file": "meso-kit.desktop",
+    "icon": "applications-science",
+    "desc": "Small solvers for a materials simulation lecture: 1D diffusion (explicit, implicit, "
+            "Crank-Nicolson, D(c)) and fits of measured profiles (erf, Boltzmann-Matano, layer "
+            "growth, Arrhenius), Cahn-Hilliard and Allen-Cahn phase field, 2D Ising, vacancy kMC; "
+            "each run checks itself and writes a film/ folder for simfilm.",
+    "terminal": True,
+    "args": [],
+    "tags": ["CLI"],
+    "alias": "meso-kit",
+    "skill_name": SKILL_NAME,
+}
+
+CMD = f"{SHARED_PYTHON} {SCRIPT_PATH}"
+
+SKILL_MD_CONTENT = f'''---
+name: {SKILL_NAME}
+description: Small teaching solvers for a materials simulation lecture and the diffusion lab experiments — 1D diffusion with explicit, implicit and Crank-Nicolson steps (stability limit r = D dt/dx^2 <= 0.5, the step where the explicit scheme blows up, erf solution, concentration-dependent D(c)), evaluation of measured concentration profiles from CSV/XLSX (erf fit, Boltzmann-Matano with Matano plane and wt% to at% conversion, parabolic layer growth w^2 = k t, Arrhenius Q and D0), Cahn-Hilliard versus Allen-Cahn phase field (coarsening exponents 1/3 and 1/2), 2D Ising model with Metropolis (magnetisation, energy, Binder cumulant against Onsager), kinetic Monte Carlo of vacancies (D = Gamma a^2/4); every run checks itself and writes a film/ folder that simfilm turns into a video. Use when the user asks "explicit vs implicit Euler for diffusion", "show the diffusion scheme going unstable", "fit D from this diffusion profile", "Boltzmann-Matano analysis of the Co-Al data", "activation energy from D at three temperatures", "layer growth constant", "Cahn-Hilliard simulation", "Allen-Cahn vs Cahn-Hilliard", "Ising model at Tc", "Binder cumulant", "kinetic Monte Carlo random walk"; German "Diffusionsprofil auswerten", "Boltzmann-Matano", "Matano-Ebene", "Aktivierungsenergie aus Arrhenius", "Schichtwachstum", "explizit gegen implizit", "Stabilitätsgrenze", "Phasenfeld", "Cahn-Hilliard", "Allen-Cahn", "Ising-Modell", "Binder-Kumulante", "kinetisches Monte Carlo", "Leerstellendiffusion simulieren". NOT for atomistic MD (lammps-kit), electron diffraction (em-kit), building crystal structures (atoms-kit) or making the video itself (simfilm).
+---
+
+# meso-kit — teaching solvers for a materials simulation lecture
+
+Run it with the full paths below: the `meso-kit` alias exists only in the user's
+interactive shell. Every command writes a run folder in `~/meso-kit/runs/<name>-N/`
+(env `MESO_KIT_RUNS`), prints its checks and exits 3 when a check fails. Each run
+folder holds `result.json`, `summary.json` and a `film/` folder (simfilm input).
+
+## Commands
+
+```bash
+{CMD} doctor                                   # engine python, free disk, lecture folder, Co-Al data
+{CMD} diffusion [--length 1e-3 --nx 401 --time 3600 --D 1e-12 --scheme cn --r 0.4 --bc fixed --init step --frames 200 --film-until T]
+{CMD} diffusion fit DATA --method erf|matano|layer|arrhenius [...]
+{CMD} phasefield --model ch|ac [--n N --replicas R --steps N --dt 1 --c0 0 --noise 0.05 --kappa 1 --seed 1]
+{CMD} ising [--L 50] [--T 2.0 2.27 2.6 | --T 1.5:3.0:0.05] [--sweeps 4000 --therm 500 --film-T 2.27 --film-every N]
+{CMD} kmc [--walkers 10000 --jumps 100] [--Eb 0.5 --T 800 --nu 1e13 | --rate G] [--a 1.0]
+{CMD} accept [--all | diffusion fit phasefield ising kmc]   # full-size checks, about 2-4 min
+{CMD} runs | status [RUN] | collect RUN | resume RUN | cancel RUN | wait RUN
+```
+
+Every solver command takes `--name NAME`, `--json` (print result.json), `--detach`
+(start in the background; finish later with `{CMD} wait RUN` and
+`{CMD} collect RUN`) and `--np N` (FFT threads for phasefield and accept).
+
+## Examples
+
+```bash
+# stability of the explicit scheme: r = 0.4 stable, r = 0.6 blows up, CN with D(c)
+{CMD} diffusion --scheme explicit --r 0.4 --name expl04
+{CMD} diffusion --scheme explicit --r 0.6 --name expl06
+{CMD} diffusion --scheme cn --D "expr:1e-13*exp(3*c)" --bc noflux
+# Co-Al diffusion couple (diffusion lab course): D(c) per temperature and Q
+{CMD} diffusion fit "{COAL_XLSX}" --method matano --sheet all --time 201h 151h 76h --temperature 1100C 1200C 1300C --to-atpct Co,Al --avg-range 0.5 2.5
+{CMD} kmc --walkers 10000 --jumps 100 --Eb 0.5 --T 800
+```
+
+## Recipes for lecture videos (runs for simfilm)
+
+Video 1, explicit against implicit Euler at r = 0.6. The bar (60 µm) is about five
+diffusion lengths 2 sqrt(D t) = 12.6 µm of the filmed 40 s, so the profile visibly
+spreads. `--film-until 40` gives both runs the same frame times (here one frame per
+step: dt = 0.6 s, 67 frames, t = 0 to 39.6 s; the last frame time is `film_end_t` in
+result.json and in the film note). The explicit profile zigzags from step 4 (t = 2.4 s),
+leaves the range [0, 1] at step 7 (t = 4.2 s, by 0.005 at first) and passes max|c| = 2 at
+step 17 (t = 10.2 s). Both runs end with `checks: warn`: the
+explicit one because r > 0.5, the implicit one because implicit Euler is first order in
+time and misses the exact solution by 1.1e-3 at this dt (the 1e-3 limit is enforced for
+cn only). A curve panel next to the films shows `max_abs_c` (the `curve_default`).
+
+```bash
+{CMD} diffusion --scheme explicit --r 0.6 --length 6e-5 --nx 61 --time 40 --film-until 40 --name expl-video
+{CMD} diffusion --scheme implicit --r 0.6 --length 6e-5 --nx 61 --time 40 --film-until 40 --name impl-video
+```
+
+Video 2, Cahn-Hilliard against Allen-Cahn on the same box size, so that both fields show
+the same length per pixel. At n = 512 both exponent checks pass (ch 0.361, ac 0.485);
+ch takes about 2 min, ac about 1 to 1.5 min with `--np 4`. At n = 256 the ac exponent
+missed its band for one of three seeds (0.437).
+
+```bash
+{CMD} phasefield --model ch --n 512 --np 4 --name ch-video
+{CMD} phasefield --model ac --n 512 --np 4 --name ac-video
+```
+
+Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
+
+```bash
+{CMD} ising --L 50 --T 2.0 2.27 2.6 --film-T 2.0 2.27 2.6 --start hot --film-every 5 --name ising-video
+```
+
+## Films (what simfilm reads)
+
+- Each film folder has `meta.json` (German title and labels, `unit_t`, `sync_default`,
+  `note` on how the film was sampled), `frames.csv` and `curves.csv` (first column `t`,
+  same unit as the film). `curve_default` in `meta.json` names the `curves.csv` column a
+  first curve panel should show: `max_abs_c` (diffusion), `L_film` (phasefield), `absM`
+  (ising), `MSD_A2` (kmc). Another kit refers to a film as `meso-kit:RUN` (the folder
+  `film/`) or `meso-kit:RUN/SUBFOLDER`.
+- diffusion: `curves.csv` columns `t, step, max_abs_c, mass`, sampled every
+  max(1, steps/2000) steps.
+- phasefield: snapshots are log-spaced in t, `sync_default` is `log10_t`, which is in
+  `frames.csv` and `curves.csv`. The row for t = 0 has an empty `log10_t` cell, so a film
+  synchronised on `log10_t` starts at the first frame with t above 0. `unit_t` is `Zeiteinheiten` (model time). The film shows
+  one replica (replica 1, the seed `--seed`). A curve next to the film uses `L_film`, the
+  length scale of that replica; `L` is the mean over all replicas, which the exponent is
+  fitted to (ac default: 4 replicas; ch: 1, then `L_film` = `L`).
+- ising: one film folder per `--film-T`: the first temperature in `film/`, each further one
+  in `film_T<T with two decimals>/`, e.g. `--film-T 2.0 2.27 2.6` gives `film/`,
+  `film_T2.27/`, `film_T2.60/`, referred to as `meso-kit:RUN` (T = 2.0),
+  `meso-kit:RUN/film_T2.27` and `meso-kit:RUN/film_T2.60`. A snapshot every `--film-every N`
+  sweeps (default: `--frames` 200 evenly spaced), plus the last sweep. `curves.csv` holds
+  |M| after every sweep from sweep 0, thermalisation included (`--therm`, not averaged).
+  `meta.json` has `"field_values": [-1, 1]`: the spin field is never blended.
+
+## Notes
+
+- `diffusion`: grid x_i = i dx on [0, length], dt from `--dt` or `--r` (r = D_max dt/dx^2),
+  Nt = int(T/dt + 1e-9) + 1 time points as in the lecture scripts fwd_euler.py/bwd_euler.py
+  (the 1e-9 guards against round-down, 0.3/0.1 gives 4 points).
+  `--D` is a number or `expr:` with c, numbers, + - * / **, exp, log, sqrt.
+  `--init step|slab|FILE` (FILE: CSV with x in m and c, or one c per grid point).
+- `diffusion` reports three steps, each with its time in s (result.json `values`, the
+  printed summary and the note of the check `stable`), in the order they happen:
+  `first_nonmonotone_step`/`_t`, the first step at which a start that was monotone is no
+  longer monotone (the profile zigzags from here; null when the start is not monotone,
+  e.g. a slab); `first_overshoot_step`/`_t`, the first step where c leaves the range of
+  the start by more than 1e-3 of that range (the excursion is tiny at first);
+  `blow_up_step`/`blow_up_t`, the first step with max|c| > 2. At r = 0.6 they are steps
+  4, 7 and 17. The explicit scheme never aborts.
+  Above max|c| = 1e30 the profile is no longer computed (`frozen_step`): from that step on
+  the `curves.csv` cells are empty, `max_abs_c` and `erf_max_error` are null, and the film
+  ends there.
+- Crank-Nicolson is stable for any r, but above r of about 1 it oscillates at a step: the
+  profile is no longer monotone near the step and the wiggles decay without blowing up. At
+  a step from 1 to 0 they stayed inside [0, 1] (r 0.6 to 40, measured), so
+  `first_overshoot_step` stays empty while `first_nonmonotone_step` is set. Implicit Euler has no such wiggles.
+- `--film-until T` films t = 0..T with `--frames` equally spaced frame times, rounded to
+  whole steps (at most one frame per step), for every scheme. The last frame can lie
+  before T (T not a multiple of dt); `film_end_t` and the film note give its time. Without it, the film covers
+  the whole run, except for an unstable explicit run (r > 0.5): steps 0 to 2 x the blow-up
+  step.
+- `diffusion fit`: `--time`/`--temperature` take units (201h, 30min, 1100C, 1373K).
+  `matano` with several sheets and temperatures also fits Arrhenius on the mean D
+  (`--avg-range LO HI` in the units of the c column, default 10-90 % of the step).
+  `layer` reads t and w (`--t-col --w-col --unit-t s|min|h --unit-w um|mm|m`) and needs
+  `--dx-cu` (mole-fraction difference) for D = w^2/(24 dx_Cu t). `arrhenius` reads T and D
+  (`--T-col --D-col --unit-T K|C`).
+- `phasefield`: L(t) = 2 n^2 / (interface pairs) is the period of the pattern, about twice
+  the width of one domain. Before the field has separated (mean |c| below 0.5; column
+  `mean_abs_c` of `curves.csv`, filmed replica; ch at n 512: t below 50 to 60; ac: below 10) L is the
+  wavelength of a modulation of small amplitude, which the film's ±1 colour scale shows
+  as nearly uniform. The growth of a single replica slows after L reaches about a quarter
+  of the box, L/n about 0.27 in the ac recipe run (`L_end_over_n` in result.json, final
+  L / n, no check; that run ends at 0.41, its filmed replica grows with slope 0.46 over
+  t = 400..1000, L/n 0.18 to 0.27, and 0.36 over t = 1000..2000). For a film without
+  this slowdown run shorter (`--steps`) or use a larger `--n`. Defaults:
+  ch n = 256, one run to t = 10^4, exponent band 0.28-0.38 over t = 500..10^4;
+  ac n = 512, 4 replicas (seeds S..S+3) to t = 2000, exponent of the replica mean of L
+  over t = 50..2000, band 0.45-0.55. ac uses a split step (exact reaction, exact
+  diffusion) so that t is the model time; ch the stabilised semi-implicit step.
+- `ising`: `--start cold` (default, all spins up, right for the checks) or `hot` (random,
+  better for videos). |M| is the absolute value: an all-down lattice also gives |M| = 1.
+- Lecture material: `{LECTURE_DIR}` — part II (numerics of differential equations),
+  part IV (phase field, Monte Carlo).
+'''
+
+
+def _load_simrun():
+    import importlib.util
+
+    name = f"{PACKAGE}.simrun"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, SCRIPT_DIR / "simrun.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _skill_text() -> str:
+    return SKILL_MD_CONTENT
+
+
+def _skill_status() -> str:
+    if not SKILL_FILE.is_file():
+        return "absent"
+    return "current" if SKILL_FILE.read_text(encoding="utf-8") == _skill_text() else "stale"
+
+
+if "--advertise" in sys.argv:
+    print(json.dumps([{**METADATA, "skill_status": _skill_status()}]))
+    sys.exit(0)
+
+import argparse  # noqa: E402
+import importlib  # noqa: E402
+import math  # noqa: E402
+import os  # noqa: E402
+import shutil  # noqa: E402
+
+simrun = _load_simrun()
+
+
+def _engine_python():
+    return os.environ.get("MESO_KIT_PYTHON") or SHARED_PYTHON
+
+
+KIT = simrun.Kit(
+    "meso-kit", PACKAGE, KIT_VERSION, SCRIPT_DIR,
+    reset_files=("summary.json",),
+    engines=[simrun.Engine("meso-python", _engine_python,
+                           check_argv=["-c", "import numpy, scipy"],
+                           hint="meso-python is the shared python; set MESO_KIT_PYTHON to "
+                                "another python with numpy, scipy, pandas, openpyxl, matplotlib")],
+    setup_hint="set MESO_KIT_PYTHON to a python with numpy and scipy",
+    cmd=CMD,
+)
+simrun.load_package(KIT)
+mx = importlib.import_module(f"{PACKAGE}.meso_expr")
+
+WORKER_FILES = ("worker.py", "meso_common.py", "meso_expr.py", "meso_diffusion.py", "meso_fit.py",
+                "meso_phasefield.py", "meso_ising.py", "meso_kmc.py", "meso_accept.py")
+
+LECTURE = {
+    "diffusion": "Lecture: materials simulation, part II (basics of differential equations and numerics; "
+                 "Python/fwd_euler.py and bwd_euler.py: explicit and implicit Euler).",
+    "fit": "Lab course: diffusion experiment: Boltzmann-Matano Gl. (10)-(15), "
+           "Arrhenius Gl. (16), layer growth Gl. (23): D = w^2 / (24 dx_Cu t).",
+    "phasefield": "Lecture: materials simulation, part IV (mesoscale): Allen-Cahn and "
+                  "Cahn-Hilliard equations.",
+    "ising": "Lecture: materials simulation, part IV (mesoscale): Metropolis algorithm, "
+             "Ising model on 50 x 50 with 1E7 Metropolis steps (= 4000 sweeps).",
+    "kmc": "Lecture: materials simulation, part IV (mesoscale): kinetic Monte Carlo "
+           "(residence-time algorithm, vacancy diffusion).",
+}
+
+
+# ── calculations ────────────────────────────────────────────────────────────
+
+def prepare_worker(run_dir, params, host, np):
+    for name in WORKER_FILES:
+        shutil.copy2(SCRIPT_DIR / name, Path(run_dir) / name)
+    return [simrun.Step("meso-python", ["worker.py", "job.json"])]
+
+
+def _staged_name(stem, path):
+    """A fixed name below inputs/ (simrun allows only A-Za-z0-9._-); the original path
+    stays in job.json as params["source_path"]."""
+    suffix = Path(path).suffix.lower()
+    if not (1 < len(suffix) <= 6 and suffix[1:].isascii() and suffix[1:].isalnum()):
+        suffix = ""
+    return stem + suffix
+
+
+def prepare_diffusion(run_dir, params, host, np):
+    if params.get("init_path"):
+        src = params.pop("init_path")
+        params["source_path"] = src
+        rec = simrun.stage_input(run_dir, src, "init_profile",
+                                 dest=_staged_name("init_profile", src))
+        params["init_file"] = rec["path"]
+    return prepare_worker(run_dir, params, host, np)
+
+
+def prepare_fit(run_dir, params, host, np):
+    src = params.pop("data_path")
+    params["source_path"] = src
+    rec = simrun.stage_input(run_dir, src, "data", dest=_staged_name("data", src))
+    params["data"] = rec["path"]
+    return prepare_worker(run_dir, params, host, np)
+
+
+def collect_summary(run_dir, job):
+    path = Path(run_dir) / "summary.json"
+    try:
+        summary = simrun.read_json(path)
+    except FileNotFoundError:
+        raise simrun.SimrunError(f"{Path(run_dir).name}: summary.json is missing; the worker did not "
+                                 f"finish (see run.out)") from None
+    except (ValueError, OSError) as exc:
+        raise simrun.SimrunError(f"{Path(run_dir).name}: summary.json cannot be read: {exc}") from None
+    if not isinstance(summary, dict):
+        raise simrun.SimrunError(f"{Path(run_dir).name}: summary.json is not a JSON object")
+    checks = [simrun.check(**c) for c in summary.get("checks", [])]
+    return {"values": summary.get("values", {}), "outputs": summary.get("outputs", {}),
+            "checks": checks}
+
+
+def _g(v, fmt=".4g"):
+    return "-" if v is None else format(v, fmt)
+
+
+def format_diffusion(result):
+    v = result.get("values", {})
+    line = (f"diffusion {v.get('scheme')}, bc {v.get('bc')}: nx {v.get('nx')}, dt {_g(v.get('dt_s'))} s, "
+            f"Nt {v.get('Nt')}, r {_g(v.get('r'))}")
+    if v.get("first_nonmonotone_step") is not None:
+        line += (f"\nzigzag: the profile is first not monotone at step {v['first_nonmonotone_step']} "
+                 f"(t = {_g(v.get('first_nonmonotone_t'))} s)")
+    if v.get("first_overshoot_step") is not None:
+        line += (f"\novershoot: c first leaves the range of the start at step {v['first_overshoot_step']} "
+                 f"(t = {_g(v.get('first_overshoot_t'))} s)")
+    if v.get("blow_up_step") is not None:
+        line += f"\nblow-up: max|c| > 2 first at step {v['blow_up_step']} (t = {_g(v.get('blow_up_t'))} s)"
+    if v.get("frozen_step") is not None:
+        line += (f"\nfrozen: max|c| > 1e30 at step {v['frozen_step']} (t = {_g(v.get('frozen_t'))} s); "
+                 f"no values after that step (curves.csv cells empty, max_abs_c and erf_max_error null)")
+    if v.get("erf_max_error") is not None:
+        line += f"\nmax |c - reference| at the end: {_g(v['erf_max_error'], '.3g')}"
+    line += f"\nfilm: steps 0..{v.get('film_end_step')}, last frame at t = {_g(v.get('film_end_t'))} s"
+    return line
+
+
+def format_fit(result):
+    v = result.get("values", {})
+    method = result.get("params", {}).get("method")
+    if method == "erf":
+        return (f"erf fit: D = {_g(v.get('D_m2_s'))} +- {_g(v.get('D_ci95_m2_s'), '.2g')} m2/s (95 %), "
+                f"x0 = {_g(v.get('x0_m'))} m, R2 = {_g(v.get('r2'))}")
+    if method == "matano":
+        lines = [f"{e['sheet']}: x_M = {e['x_M_m'] * 1e6:.1f} um, mean D = {_g(e['D_mean_m2_s'])} m2/s"
+                 + (f" at {e['T_K']:.1f} K" if e.get("T_K") else "") for e in v.get("sheets", [])]
+        arr = v.get("arrhenius")
+        if arr:
+            lines.append(f"Arrhenius: Q = {arr['Q_kJ_mol']:.1f} +- {_g(arr.get('Q_se_kJ_mol'), '.2g')} kJ/mol, "
+                         f"D0 = {_g(arr['D0_m2_s'])} m2/s")
+        return "\n".join(lines)
+    if method == "layer":
+        return (f"layer growth: k = {_g(v.get('k_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}"
+                + (f", D = {_g(v['D_m2_s'])} m2/s" if v.get("D_m2_s") else ""))
+    return (f"Arrhenius: Q = {_g(v.get('Q_kJ_mol'), '.1f')} +- {_g(v.get('Q_se_kJ_mol'), '.2g')} kJ/mol, "
+            f"D0 = {_g(v.get('D0_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}")
+
+
+def format_phasefield(result):
+    v = result.get("values", {})
+    return (f"phasefield {v.get('model')}: n {v.get('n')}, t_end {v.get('t_end')}, L_end {_g(v.get('L_final'))}, "
+            f"growth exponent {_g(v.get('growth_exponent'), '.3f')}, L_end/n {_g(v.get('L_end_over_n'), '.3f')}")
+
+
+def format_ising(result):
+    v = result.get("values", {})
+    lines = ["   L      T     |M|        e      U4    tau_int"]
+    for r in v.get("observables", []):
+        lines.append(f"{r['L']:4d} {r['T']:6.3f} {r['absM']:7.4f} {r['e']:8.4f} {r['U4']:7.4f} "
+                     f"{r['tau_int_absM']:8.1f}")
+    return "\n".join(lines)
+
+
+def format_kmc(result):
+    v = result.get("values", {})
+    return (f"kmc: Gamma = {_g(v.get('Gamma_per_s'))} 1/s, D_msd = {_g(v.get('D_msd_A2_s'))} A2/s, "
+            f"Gamma a2/4 = {_g(v.get('D_theory_A2_s'))} A2/s, ratio {_g(v.get('ratio'), '.4f')}")
+
+
+def format_accept(result):
+    v = result.get("values", {})
+    return f"accept: {len(result.get('checks', []))} checks, {_g(v.get('total_seconds'), '.0f')} s"
+
+
+for _name, _prep, _fmt in (("diffusion", prepare_diffusion, format_diffusion),
+                           ("diffusion-fit", prepare_fit, format_fit),
+                           ("phasefield", prepare_worker, format_phasefield),
+                           ("ising", prepare_worker, format_ising),
+                           ("kmc", prepare_worker, format_kmc),
+                           ("accept", prepare_worker, format_accept)):
+    KIT.register(simrun.Calculation(_name, _prep, collect_summary, format=_fmt))
+
+
+# ── command handlers ────────────────────────────────────────────────────────
+
+class UsageError(simrun.SimrunError):
+    pass
+
+
+def _run(name, params, args):
+    return simrun.result_exit_code(simrun.run_calculation(KIT, name, params, args))
+
+
+def cmd_diffusion(args):
+    try:
+        mx.parse_expr(args.D)
+        T = mx.parse_time(args.time)
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+    if args.nx < 3:
+        raise UsageError("--nx must be at least 3")
+    if args.length <= 0:
+        raise UsageError("--length must be positive")
+    if args.dt is not None and args.r is not None:
+        raise UsageError("give --dt or --r, not both")
+    if (args.dt is not None and not args.dt > 0) or (args.r is not None and not args.r > 0):
+        raise UsageError("--dt and --r must be positive")
+    if args.frames < 1:
+        raise UsageError("--frames must be at least 1")
+    film_until = None
+    if args.film_until is not None:
+        try:
+            film_until = mx.parse_time(args.film_until)
+        except ValueError as exc:
+            raise UsageError(f"--film-until: {exc}") from None
+        if not 0 < film_until <= T:
+            raise UsageError(f"--film-until must be above 0 and at most --time ({T:g} s)")
+    if not (math.isfinite(args.c_left) and math.isfinite(args.c_right)):
+        raise UsageError("--c-left and --c-right must be finite numbers")
+    if args.slab_width is not None and not 0 < args.slab_width < args.length:
+        raise UsageError("--slab-width must be between 0 and --length")
+    c_values = [args.c_left, args.c_right]
+    if args.init not in ("step", "slab"):
+        path = Path(args.init).expanduser()
+        if not path.is_file():
+            raise UsageError(f"--init: {args.init} is neither step, slab nor a file")
+        try:
+            rows = mx.read_numeric_rows(path)
+        except (OSError, ValueError) as exc:
+            raise UsageError(f"--init: {exc}") from None
+        width = min(len(r) for r in rows)
+        if width == 1 and len(rows) != args.nx:
+            raise UsageError(f"--init: {path.name} has one column with {len(rows)} values; "
+                             f"it needs one c per grid point (--nx {args.nx}) or two columns x, c")
+        if width >= 2 and len(rows) < 2:
+            raise UsageError(f"--init: {path.name} needs at least two rows x, c")
+        c_values = [r[0 if width == 1 else 1] for r in rows]
+    try:
+        d_min, d_max = mx.d_range(args.D, min(c_values), max(c_values))
+    except ValueError as exc:
+        raise UsageError(f"--D: {exc}") from None
+    dx = args.length / (args.nx - 1)
+    dt = args.dt if args.dt is not None else (args.r or 0.4) * dx * dx / d_max
+    n_steps = T / dt
+    if not math.isfinite(n_steps) or n_steps > MAX_DIFFUSION_STEPS:
+        raise UsageError(f"T/dt = {n_steps:.3g} time steps; at most {MAX_DIFFUSION_STEPS:.0e}. "
+                         f"Use a larger --dt or --r, or a shorter --time")
+    params = {"length": args.length, "nx": args.nx, "time": T, "D": args.D, "scheme": args.scheme,
+              "dt": args.dt, "r": args.r, "bc": args.bc, "c_left": args.c_left,
+              "c_right": args.c_right, "frames": args.frames, "slab_width": args.slab_width,
+              "film_until": film_until}
+    if args.init in ("step", "slab"):
+        params["init"] = args.init
+    else:
+        params["init"] = "file"
+        params["init_path"] = str(path.resolve())
+    return _run("diffusion", params, args)
+
+
+def cmd_fit(args):
+    data = Path(args.data).expanduser()
+    if not data.is_file():
+        raise UsageError(f"{args.data}: no such file")
+    try:
+        with open(data, "rb") as handle:
+            handle.read(1)
+    except OSError as exc:
+        raise UsageError(f"{args.data}: cannot be read ({exc.strerror})") from None
+    try:
+        times = [mx.parse_time(t) for t in (args.time or [])]
+        temps = [mx.parse_temperature(t) for t in (args.temperature or [])]
+        if args.to_atpct:
+            mx.parse_pair(args.to_atpct)
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+    if args.method in ("erf", "matano") and not times:
+        raise UsageError(f"--method {args.method} needs --time (the anneal time, e.g. 201h)")
+    if args.method == "erf" and len(times) != 1:
+        raise UsageError("--method erf takes one --time")
+    if args.unit_x not in mx.LENGTH_UNITS or args.unit_w not in mx.LENGTH_UNITS:
+        raise UsageError(f"length units: {', '.join(mx.LENGTH_UNITS)}")
+    if not 0 <= args.smooth < 0.5:
+        raise UsageError("--smooth is a fraction of the points, 0 to 0.5")
+    params = {"method": args.method, "data_path": str(data.resolve()), "sheet": args.sheet,
+              "x_col": args.x_col, "c_col": args.c_col, "unit_x": args.unit_x, "times_s": times,
+              "temperatures_K": temps, "to_atpct": args.to_atpct, "smooth": args.smooth,
+              "avg_range": args.avg_range, "dx_cu": args.dx_cu, "t_col": args.t_col,
+              "w_col": args.w_col, "unit_t": args.unit_t, "unit_w": args.unit_w,
+              "T_col": args.T_col, "D_col": args.D_col, "unit_T": args.unit_T}
+    return _run("diffusion-fit", params, args)
+
+
+def cmd_phasefield(args):
+    if (args.n is not None and args.n < 8) or args.dt <= 0 or args.kappa <= 0:
+        raise UsageError("--n must be at least 8; --dt and --kappa must be positive")
+    if args.replicas is not None and not 1 <= args.replicas <= 16:
+        raise UsageError("--replicas must be 1 to 16")
+    if args.steps is not None and args.steps < 1:
+        raise UsageError("--steps must be at least 1")
+    if args.frames < 1:
+        raise UsageError("--frames must be at least 1")
+    if not (math.isfinite(args.c0) and math.isfinite(args.noise) and args.noise >= 0):
+        raise UsageError("--c0 must be a finite number and --noise finite and >= 0")
+    n = args.n or (256 if args.model == "ch" else 512)
+    reps = args.replicas or (1 if args.model == "ch" else 4)
+    need = phasefield_bytes(n, reps, args.frames)
+    if need > MAX_RUN_BYTES:
+        raise UsageError(f"n = {n}, {reps} replica(s), {args.frames} frames needs about "
+                         f"{need / 1e9:.1f} GB; the limit is {MAX_RUN_BYTES / 1e9:.0f} GB. "
+                         f"Use a smaller --n or fewer --frames")
+    params = {"model": args.model, "n": n, "replicas": reps, "steps": args.steps, "dt": args.dt,
+              "c0": args.c0, "noise": args.noise, "kappa": args.kappa, "seed": args.seed,
+              "frames": args.frames}
+    return _run("phasefield", params, args)
+
+
+def cmd_ising(args):
+    try:
+        temps = mx.parse_temperature_list(args.T)
+        film_t = mx.parse_temperature_list(args.film_T) if args.film_T else None
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+    for ft in film_t or []:
+        if not any(abs(ft - T) <= 1e-6 for T in temps):
+            raise UsageError(f"--film-T {ft:g} is not one of the --T values")
+    if args.therm < 0:
+        raise UsageError("--therm must be 0 or more")
+    if args.frames < 1:
+        raise UsageError("--frames must be at least 1")
+    if args.film_every is not None and args.film_every < 1:
+        raise UsageError("--film-every must be at least 1 sweep")
+    if any(L < 4 or L % 2 for L in args.L):
+        raise UsageError("--L must be even and at least 4 (checkerboard update)")
+    if args.sweeps < N_BLOCKS_MIN:
+        raise UsageError(f"--sweeps must be at least {N_BLOCKS_MIN} (errors come from 20 blocks)")
+    n_snaps = (args.therm + args.sweeps) // args.film_every + 2 if args.film_every else args.frames + 2
+    need = ising_bytes(max(args.L), len(temps), args.therm + args.sweeps, len(film_t or [1]), n_snaps)
+    if need > MAX_RUN_BYTES:
+        raise UsageError(f"L = {max(args.L)}, {len(temps)} temperatures, {args.sweeps} sweeps needs "
+                         f"about {need / 1e9:.1f} GB; the limit is {MAX_RUN_BYTES / 1e9:.0f} GB")
+    params = {"L": args.L, "T": temps, "sweeps": args.sweeps, "therm": args.therm, "seed": args.seed,
+              "frames": args.frames, "film_every": args.film_every, "film_T": film_t,
+              "start": args.start}
+    return _run("ising", params, args)
+
+
+N_BLOCKS_MIN = 40
+
+
+MAX_RUN_BYTES = 3e9            # common.md: each process below 3 GB
+MAX_DIFFUSION_STEPS = 1e7
+
+
+def phasefield_bytes(n, replicas, frames):
+    """Rough peak memory of a phasefield run: about 100 B per grid point and replica for
+    the field, its FFT and temporaries (measured: 810 MB for n 1024, 1 replica, 80 frames),
+    plus the float32 snapshots, held twice while the film is stacked."""
+    return 100.0 * n * n * replicas + 2 * 4.0 * n * n * frames + 2e8
+
+
+def ising_bytes(L, n_temps, sweeps, n_films, frames):
+    """Rough peak memory of an ising run: about 24 B per spin for the lattice and the
+    update temporaries, 24 B per sweep and temperature for m, e and |M| of every sweep,
+    float32 snapshots held twice."""
+    return 24.0 * n_temps * L * L + 24.0 * sweeps * n_temps + 2 * 4.0 * L * L * frames * n_films + 2e8
+
+
+def cmd_kmc(args):
+    if args.walkers < 20 or args.jumps < 1:
+        raise UsageError("--walkers must be at least 20 and --jumps at least 1")
+    if args.walkers * args.jumps > 5e7:
+        raise UsageError("walkers x jumps above 5e7 needs more than 3 GB of memory")
+    if args.frames < 1:
+        raise UsageError("--frames must be at least 1")
+    if not (math.isfinite(args.a) and args.a > 0):
+        raise UsageError("--a must be positive")
+    if args.rate is not None:
+        gamma = args.rate
+        if not (math.isfinite(gamma) and gamma > 0):
+            raise UsageError("--rate must be a positive number")
+    else:
+        if not (args.T > 0 and args.nu > 0 and math.isfinite(args.Eb) and math.isfinite(args.nu)):
+            raise UsageError("--T and --nu must be positive and --Eb finite")
+        gamma = args.nu * math.exp(-args.Eb / (K_B_EV * args.T))
+        if not (math.isfinite(gamma) and gamma > 0):
+            raise UsageError(f"Gamma = nu exp(-Eb/(k_B T)) = {gamma:g} 1/s; it must be finite and "
+                             f"positive (check --Eb, --T, --nu)")
+    params = {"walkers": args.walkers, "jumps": args.jumps, "Eb": args.Eb, "T": args.T, "nu": args.nu,
+              "rate": args.rate, "a": args.a, "seed": args.seed, "frames": args.frames}
+    return _run("kmc", params, args)
+
+
+K_B_EV = 8.617333262e-5  # eV/K, as in meso_kmc.py
+
+
+ACCEPT_CASES = ("diffusion", "fit", "phasefield", "ising", "kmc")
+
+
+def cmd_accept(args):
+    names = list(args.names or [])
+    if args.all or not names:
+        names = list(ACCEPT_CASES)
+    bad = [n for n in names if n not in ACCEPT_CASES]
+    if bad:
+        raise UsageError(f"unknown case(s) {bad}; known: {', '.join(ACCEPT_CASES)}")
+    return _run("accept", {"cases": names}, args)
+
+
+def cmd_doctor(args):
+    ok = True
+    probe = simrun.probe_engine(KIT, "meso-python")
+    print(f"meso-python: {probe['cmd']} -> {'ok' if probe['ok'] else 'FAILED'}")
+    if not probe["ok"]:
+        ok = False
+        print(f"  {probe['output'].strip()[:300]}")
+    space = simrun.free_space(KIT)
+    print(f"runs:        {KIT.runs_root()} ({space['free_gb']:.1f} GB free"
+          + (", below 30 GB" if space["warn"] else "") + ")")
+    ok = ok and space["ok"]
+    print(f"lecture:     {LECTURE_DIR} ({'present' if LECTURE_DIR.is_dir() else 'absent'})")
+    print(f"Co-Al data:  {'present' if COAL_XLSX.is_file() else 'absent'} ({COAL_XLSX.name})")
+    print(f"skill:       {_skill_status()} ({SKILL_FILE})")
+    return 0 if ok else 1
+
+
+# ── skill and alias ─────────────────────────────────────────────────────────
+
+def install_skill():
+    content = _skill_text()
+    if SKILL_FILE.is_file() and SKILL_FILE.read_text(encoding="utf-8") == content:
+        print(f"Skill current: {SKILL_FILE}")
+        return
+    SKILL_DIR.mkdir(parents=True, exist_ok=True)
+    SKILL_FILE.write_text(content, encoding="utf-8")
+    print(f"Installed skill: {SKILL_FILE}")
+
+
+def uninstall_skill():
+    try:
+        SKILL_FILE.unlink()
+    except FileNotFoundError:
+        pass
+    try:
+        SKILL_DIR.rmdir()
+    except OSError:
+        pass
+    print(f"Removed skill: {SKILL_DIR}")
+
+
+def tool_installer():
+    sys.path.insert(0, str(SCRIPT_DIR.parent))
+    try:
+        from cli_tools_kit import ToolInstaller, ToolMetadata
+    except ImportError:
+        from _shared.tool_installer import ToolInstaller, ToolMetadata
+    return ToolInstaller(script_path=str(SCRIPT_PATH), metadata=ToolMetadata(**METADATA))
+
+
+# ── parser ──────────────────────────────────────────────────────────────────
+
+def _solver_parser(sub, name, help_text, description):
+    p = sub.add_parser(name, help=help_text, description=description,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--json", action="store_true", help="print result.json")
+    simrun.add_run_options(p, KIT)
+    return p
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="meso-kit", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--install", action="store_true", help="install the meso-kit alias and the skill")
+    parser.add_argument("--remove", action="store_true", help="remove the alias and the skill")
+    parser.add_argument("--install-skill", action="store_true", help="register the Claude Code skill")
+    parser.add_argument("--uninstall-skill", action="store_true", help="remove the Claude Code skill")
+    parser.add_argument("--print-skill", action="store_true", help="print the skill text; installs nothing")
+    sub = parser.add_subparsers(dest="command")
+
+    p = sub.add_parser("doctor", help="check the engine python, disk space and the data paths")
+    p.set_defaults(func=cmd_doctor)
+
+    p = _solver_parser(sub, "diffusion", "1D diffusion, explicit/implicit/Crank-Nicolson "
+                       "(also: diffusion fit DATA)",
+                       "1D diffusion dc/dt = d/dx (D(c) dc/dx).\n" + LECTURE["diffusion"]
+                       + "\nr = D*dt/dx^2; the explicit scheme is stable for r <= 0.5.\n"
+                         "Fits of measured profiles: meso-kit diffusion fit DATA --method ...")
+    p.add_argument("--length", type=float, default=1e-3, help="length of the bar in m (default 1e-3)")
+    p.add_argument("--nx", type=int, default=401, help="grid points including both ends (default 401)")
+    p.add_argument("--time", default="3600", help="total time T: seconds or 30min, 2h (default 3600)")
+    p.add_argument("--D", default="1e-12",
+                   help='D in m^2/s: a number or "expr:1e-13*exp(3*c)" (c, + - * / **, exp, log, sqrt)')
+    p.add_argument("--scheme", choices=("explicit", "implicit", "cn"), default="cn",
+                   help="explicit Euler, implicit Euler or Crank-Nicolson (default cn)")
+    p.add_argument("--dt", type=float, help="time step in s")
+    p.add_argument("--r", type=float, help="r = D_max dt/dx^2 sets dt (default 0.4)")
+    p.add_argument("--bc", choices=("fixed", "noflux"), default="fixed",
+                   help="fixed: ends keep their values; noflux: zero flux, mass conserved")
+    p.add_argument("--init", default="step", help="step, slab or a CSV file (x in m, c)")
+    p.add_argument("--c-left", type=float, default=1.0, help="c left of the step / inside the slab")
+    p.add_argument("--c-right", type=float, default=0.0, help="c right of the step / outside the slab")
+    p.add_argument("--slab-width", type=float, help="slab width in m (default length/5)")
+    p.add_argument("--frames", type=int, default=200,
+                   help="profiles in film/ (default 200; at most one per time step)")
+    p.add_argument("--film-until", metavar="T",
+                   help="film t = 0..T with --frames equally spaced frame times (rounded to whole "
+                        "steps), for every scheme; seconds or 30s, 2min. Without it: the whole run, "
+                        "or for an unstable explicit run steps 0 to 2 x the blow-up step")
+    p.set_defaults(func=cmd_diffusion)
+
+    p = _solver_parser(sub, "diffusion-fit", "fit measured profiles: run as `diffusion fit DATA`",
+                       "Evaluate measured diffusion data (CSV or XLSX).\n" + LECTURE["fit"]
+                       + "\nerf: D and x0 by least squares with a 95 % interval.\n"
+                         "matano: Boltzmann-Matano; several sheets with --temperature also give Q.\n"
+                         "layer: w^2 = k t; D = w^2/(24 dx_Cu t) (Gl. 23 of the lab instructions).\n"
+                         "arrhenius: ln D against 1/T; Q in kJ/mol and D0 with standard errors.")
+    p.add_argument("data", metavar="DATA", help="CSV or XLSX file (copied into inputs/ of the run folder; the original "
+                        "path is kept in job.json)")
+    p.add_argument("--method", required=True, choices=("erf", "matano", "layer", "arrhenius"))
+    p.add_argument("--sheet", nargs="+", help="XLSX sheet name(s), or `all` (default: the first sheet)")
+    p.add_argument("--x-col", help="position column (default: first column with 'pos' in its name)")
+    p.add_argument("--c-col", help="concentration column (default: next numeric column)")
+    p.add_argument("--unit-x", default="m", help="unit of the position column: m, mm, um (default m)")
+    p.add_argument("--time", nargs="+", help="anneal time per sheet: 201h, 30min, seconds")
+    p.add_argument("--temperature", nargs="+", help="anneal temperature per sheet: 1100C or 1373K")
+    p.add_argument("--to-atpct", metavar="BASE,SOLUTE",
+                   help="convert the c column from wt%% SOLUTE (balance BASE) to at%% first, e.g. Co,Al")
+    p.add_argument("--smooth", type=float, default=0.05,
+                   help="Savitzky-Golay window as a fraction of the points (default 0.05)")
+    p.add_argument("--avg-range", type=float, nargs=2, metavar=("LO", "HI"),
+                   help="c range (units of the c column) for the mean D (default 10-90 %% of the step)")
+    p.add_argument("--dx-cu", type=float, help="layer: mole-fraction difference dx_Cu in Gl. 23")
+    p.add_argument("--t-col", help="layer: time column")
+    p.add_argument("--w-col", help="layer: layer thickness column")
+    p.add_argument("--unit-t", default="s", choices=("s", "min", "h", "d"), help="layer: time unit")
+    p.add_argument("--unit-w", default="um", help="layer: thickness unit (default um)")
+    p.add_argument("--T-col", help="arrhenius: temperature column")
+    p.add_argument("--D-col", help="arrhenius: D column (m^2/s)")
+    p.add_argument("--unit-T", default="K", choices=("K", "C"), help="arrhenius: temperature unit")
+    p.set_defaults(func=cmd_fit)
+
+    p = _solver_parser(sub, "phasefield", "Cahn-Hilliard or Allen-Cahn, spectral, periodic",
+                       "Phase field with f = (c^2-1)^2/4: Cahn-Hilliard (conserved, L ~ t^1/3) or\n"
+                       "Allen-Cahn (not conserved, L ~ t^1/2), in Fourier space: ch semi-implicit with a\n"
+                       "stabilisation term, ac by Strang splitting (exact reaction and diffusion).\n"
+                       + LECTURE["phasefield"])
+    p.add_argument("--model", choices=("ch", "ac"), default="ch", help="ch or ac (default ch)")
+    p.add_argument("--n", type=int, help="grid n x n (default 256 for ch, 512 for ac)")
+    p.add_argument("--replicas", type=int,
+                   help="independent starts run together; the exponent is fitted to their mean L "
+                        "(default 1 for ch, 4 for ac)")
+    p.add_argument("--steps", type=int, help="time steps (default: t = 1e4 for ch, 2000 for ac)")
+    p.add_argument("--dt", type=float, default=1.0, help="time step (default 1)")
+    p.add_argument("--c0", type=float, default=0.0, help="mean concentration (default 0)")
+    p.add_argument("--noise", type=float, default=0.05, help="initial noise amplitude (default 0.05)")
+    p.add_argument("--kappa", type=float, default=1.0, help="gradient coefficient (default 1)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--frames", type=int, default=120, help="snapshots in film/, log-spaced (default 120)")
+    p.set_defaults(func=cmd_phasefield)
+
+    p = _solver_parser(sub, "ising", "2D Ising model, Metropolis, checkerboard",
+                       "2D Ising model, J = k_B = 1, Metropolis with the checkerboard update; all\n"
+                       "temperatures of one size run as one array.\n" + LECTURE["ising"])
+    p.add_argument("--L", type=int, nargs="+", default=[50], help="lattice size(s) (default 50)")
+    p.add_argument("--T", nargs="+", default=["2.0", "2.27", "2.6"],
+                   help="temperatures, or start:stop:step (default 2.0 2.27 2.6)")
+    p.add_argument("--sweeps", type=int, default=4000, help="measured sweeps (default 4000)")
+    p.add_argument("--therm", type=int, default=500, help="thermalisation sweeps (default 500)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--start", choices=("cold", "hot"), default="cold",
+                   help="cold: all spins up (default); hot: random spins")
+    p.add_argument("--frames", type=int, default=200,
+                   help="snapshots per film, evenly spaced over all sweeps (default 200)")
+    p.add_argument("--film-every", type=int, metavar="N",
+                   help="one snapshot every N sweeps (overrides --frames); the last sweep is always filmed")
+    p.add_argument("--film-T", nargs="+", help="temperature(s) to film (default: the first; first L only)")
+    p.set_defaults(func=cmd_ising)
+
+    p = _solver_parser(sub, "kmc", "kinetic Monte Carlo of vacancies on a square lattice",
+                       "Vacancy random walk by kinetic Monte Carlo (residence-time algorithm).\n"
+                       "Gamma is the total jump rate, D = Gamma a^2/4 in 2D.\n" + LECTURE["kmc"])
+    p.add_argument("--walkers", type=int, default=10000, help="independent vacancies (default 10000)")
+    p.add_argument("--jumps", type=int, default=100, help="jumps per walker (default 100)")
+    p.add_argument("--Eb", type=float, default=0.5, help="barrier in eV (default 0.5)")
+    p.add_argument("--T", type=float, default=800.0, help="temperature in K (default 800)")
+    p.add_argument("--nu", type=float, default=1e13, help="attempt frequency in 1/s (default 1e13)")
+    p.add_argument("--rate", type=float, help="total jump rate Gamma in 1/s (overrides Eb, T, nu)")
+    p.add_argument("--a", type=float, default=1.0, help="jump length in Å (default 1)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--frames", type=int, default=100, help="density maps in film/ (default 100)")
+    p.set_defaults(func=cmd_kmc)
+
+    p = _solver_parser(sub, "accept", "full-size check cases of all solvers in one run",
+                       "Runs the full-size checks: diffusion (erf, unstable explicit, mass), fit\n"
+                       "(synthetic erf and Matano), phasefield (ch n 256 to 1e4; ac n 512 x 4 to 2000),\n"
+                       "ising (L = 64 against Onsager, Binder crossing 16/32), kmc (1e4 x 100).")
+    p.add_argument("names", nargs="*", metavar="NAME", help=f"cases: {', '.join(ACCEPT_CASES)}")
+    p.add_argument("--all", action="store_true", help="all cases (default)")
+    p.set_defaults(func=cmd_accept)
+
+    simrun.add_run_commands(KIT, sub)
+    return parser
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if len(argv) >= 2 and argv[0] == "diffusion" and argv[1] == "fit":
+        argv = ["diffusion-fit"] + argv[2:]
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.print_skill:
+        sys.stdout.write(_skill_text())
+        return 0
+    if args.install:
+        tool_installer().install()
+        install_skill()
+        return 0
+    if args.remove:
+        tool_installer().remove()
+        uninstall_skill()
+        return 0
+    if args.install_skill:
+        install_skill()
+        return 0
+    if args.uninstall_skill:
+        uninstall_skill()
+        return 0
+    if not args.command:
+        parser.print_help()
+        return 0
+    return simrun.dispatch(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

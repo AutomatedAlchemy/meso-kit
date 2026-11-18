@@ -1,0 +1,252 @@
+"""Small parsers shared by main.py and the workers. Standard library only.
+
+- A whitelist evaluator for D(c) expressions such as "1e-13*exp(3*c)". It walks the
+  syntax tree and never calls eval(): numbers, the name c, + - * / **, unary minus,
+  parentheses and the functions exp, log, sqrt are allowed; everything else is refused.
+- Time and temperature strings: "201h", "30min", "3600" (seconds); "1100C", "1373K".
+"""
+from __future__ import annotations
+
+import ast
+import math
+import re
+
+ALLOWED_FUNCS = ("exp", "log", "sqrt")
+MAX_EXPONENT = 100.0      # |exponent| of ** must be a number up to this size
+MAX_CONSTANT = 1e300      # larger integer literals are refused (float overflow)
+_BINOPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.Pow: "**"}
+
+
+class ExprError(ValueError):
+    """The expression uses something outside the whitelist or does not parse."""
+
+
+def _check(node) -> None:
+    if isinstance(node, ast.Expression):
+        _check(node.body)
+    elif isinstance(node, ast.Constant):
+        if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+            raise ExprError(f"only numbers are allowed as constants, not {node.value!r}")
+        if isinstance(node.value, int) and abs(node.value) > MAX_CONSTANT:
+            raise ExprError("integer constant too large")
+    elif isinstance(node, ast.Name):
+        if node.id != "c":
+            raise ExprError(f"unknown name {node.id!r}; the only variable is c")
+    elif isinstance(node, ast.BinOp):
+        if type(node.op) not in _BINOPS:
+            raise ExprError(f"operator {type(node.op).__name__} is not allowed (use + - * / **)")
+        if isinstance(node.op, ast.Pow):
+            exponent = _constant_value(node.right)
+            if exponent is None or abs(exponent) > MAX_EXPONENT:
+                raise ExprError(f"the exponent of ** must be a number between -{MAX_EXPONENT:g} "
+                                f"and {MAX_EXPONENT:g}")
+        _check(node.left)
+        _check(node.right)
+    elif isinstance(node, ast.UnaryOp):
+        if not isinstance(node.op, (ast.USub, ast.UAdd)):
+            raise ExprError(f"operator {type(node.op).__name__} is not allowed")
+        _check(node.operand)
+    elif isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name) or node.func.id not in ALLOWED_FUNCS:
+            raise ExprError("only the functions exp, log and sqrt may be called")
+        if node.keywords or len(node.args) != 1:
+            raise ExprError(f"{node.func.id}() takes exactly one argument")
+        _check(node.args[0])
+    else:
+        raise ExprError(f"{type(node).__name__} is not allowed in an expression")
+
+
+def _constant_value(node):
+    """The value of a number, optionally with unary minus or plus; None otherwise."""
+    sign = 1.0
+    while isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        if isinstance(node.op, ast.USub):
+            sign = -sign
+        node = node.operand
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
+            and not isinstance(node.value, bool):
+        return sign * float(node.value)
+    return None
+
+
+def parse_expr(text: str) -> ast.Expression:
+    """Parse and check an expression in c. Raises ExprError."""
+    text = str(text).strip()
+    if text.startswith("expr:"):
+        text = text[5:].strip()
+    if not text:
+        raise ExprError("empty expression")
+    if len(text) > 500:
+        raise ExprError("expression longer than 500 characters")
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError as exc:
+        raise ExprError(f"cannot parse {text!r}: {exc.msg}") from None
+    _check(tree)
+    return tree
+
+
+def _eval(node, c, funcs):
+    if isinstance(node, ast.Expression):
+        return _eval(node.body, c, funcs)
+    if isinstance(node, ast.Constant):
+        return float(node.value)            # float arithmetic only, never Python big ints
+    if isinstance(node, ast.Name):
+        return c
+    if isinstance(node, ast.UnaryOp):
+        value = _eval(node.operand, c, funcs)
+        return -value if isinstance(node.op, ast.USub) else value
+    if isinstance(node, ast.BinOp):
+        a = _eval(node.left, c, funcs)
+        b = _eval(node.right, c, funcs)
+        op = type(node.op)
+        if op is ast.Add:
+            return a + b
+        if op is ast.Sub:
+            return a - b
+        if op is ast.Mult:
+            return a * b
+        if op is ast.Div:
+            return a / b
+        return a ** b
+    if isinstance(node, ast.Call):
+        return funcs[node.func.id](_eval(node.args[0], c, funcs))
+    raise ExprError(f"{type(node).__name__} is not allowed")  # unreachable after _check
+
+
+def compile_expr(text: str, funcs=None):
+    """Return f(c) for a checked expression. funcs maps exp/log/sqrt to callables
+    (default: math; pass numpy's to evaluate on arrays)."""
+    tree = parse_expr(text)
+    funcs = funcs or {"exp": math.exp, "log": math.log, "sqrt": math.sqrt}
+
+    def f(c):
+        return _eval(tree, c, funcs)
+
+    return f
+
+
+def depends_on_c(text: str) -> bool:
+    tree = parse_expr(text)
+    return any(isinstance(n, ast.Name) for n in ast.walk(tree))
+
+
+def d_range(text: str, c_lo: float, c_hi: float, points: int = 101):
+    """(D_min, D_max) of D(c) on [c_lo, c_hi] with float arithmetic. Raises ValueError
+    when D is not finite and positive there (log(0), overflow, a negative D ...)."""
+    f = compile_expr(text)
+    values = []
+    for i in range(points):
+        c = c_lo + (c_hi - c_lo) * i / (points - 1)
+        try:
+            v = float(f(c))
+        except (ArithmeticError, ValueError):
+            v = float("nan")
+        if not math.isfinite(v) or v <= 0:
+            raise ValueError(f"D(c) = {text} must be finite and positive for c in "
+                             f"[{c_lo:g}, {c_hi:g}]; at c = {c:.4g} it is {v:.4g}")
+        values.append(v)
+    return min(values), max(values)
+
+
+def read_numeric_rows(path):
+    """Rows of numbers from a text file (comma, semicolon, tab or space separated);
+    lines that are not all numbers are skipped. Raises ValueError when none is left."""
+    rows = []
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            parts = [p for p in line.replace(";", ",").replace("\t", ",").replace(" ", ",")
+                     .strip().split(",") if p]
+            if not parts:
+                continue
+            try:
+                row = [float(p) for p in parts]
+            except ValueError:
+                continue
+            if all(math.isfinite(v) for v in row):
+                rows.append(row)
+    if not rows:
+        raise ValueError(f"{path}: no rows of numbers")
+    return rows
+
+
+def parse_temperature_list(values, max_count=200):
+    """['2.0', '2.27'] or ['1.5:3.0:0.05'] (start:stop:step, stop included) -> floats > 0."""
+    temps = []
+    for v in values:
+        if ":" in str(v):
+            try:
+                a, b, s = (float(p) for p in str(v).split(":"))
+            except ValueError:
+                raise ValueError(f"temperature range {v!r}: write start:stop:step") from None
+            if not s > 0 or b < a:
+                raise ValueError(f"temperature range {v!r}: write start:stop:step with step > 0")
+            n = int((b - a) / s + 1e-9) + 1
+            if n > max_count:
+                raise ValueError(f"temperature range {v!r} has {n} values; at most {max_count}")
+            temps.extend(round(a + i * s, 10) for i in range(n))
+        else:
+            try:
+                temps.append(float(v))
+            except ValueError:
+                raise ValueError(f"cannot read the temperature {v!r}") from None
+    if not temps or min(temps) <= 0 or not all(math.isfinite(t) for t in temps):
+        raise ValueError("temperatures must be positive numbers")
+    return temps
+
+
+# ── units ───────────────────────────────────────────────────────────────────
+
+_TIME_UNITS = {"s": 1.0, "sec": 1.0, "min": 60.0, "h": 3600.0, "d": 86400.0}
+_NUM = r"([0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)"
+
+
+def parse_time(text) -> float:
+    """'201h', '30min', '2d', '3600s' or a plain number of seconds -> seconds."""
+    if isinstance(text, (int, float)) and math.isfinite(text) and text > 0:
+        return float(text)
+    m = re.fullmatch(_NUM + r"\s*([a-z]*)", str(text).strip())
+    if not m or m.group(2) not in ("",) + tuple(_TIME_UNITS):
+        raise ValueError(f"cannot read the time {text!r}; write e.g. 201h, 30min, 3600")
+    value = float(m.group(1)) * _TIME_UNITS.get(m.group(2) or "s")
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"time {text!r} must be positive")
+    return value
+
+
+def parse_temperature(text) -> float:
+    """'1100C' (Celsius), '1373K' or a plain number (Kelvin) -> Kelvin."""
+    if isinstance(text, (int, float)):
+        return float(text)
+    m = re.fullmatch(r"(-?" + _NUM[1:-1] + r")\s*([CcKk]?)", str(text).strip())
+    if not m:
+        raise ValueError(f"cannot read the temperature {text!r}; write e.g. 1100C or 1373K")
+    value = float(m.group(1)) + (273.15 if m.group(2) in ("C", "c") else 0.0)
+    if value <= 0:
+        raise ValueError(f"temperature {text!r} is not above 0 K")
+    return value
+
+
+LENGTH_UNITS = {"m": 1.0, "mm": 1e-3, "um": 1e-6, "µm": 1e-6, "nm": 1e-9}
+
+# Standard atomic weights (g/mol) for the wt% -> at% conversion.
+ATOMIC_MASS = {
+    "H": 1.008, "B": 10.81, "C": 12.011, "N": 14.007, "O": 15.999, "Mg": 24.305,
+    "Al": 26.982, "Si": 28.085, "P": 30.974, "S": 32.06, "Ti": 47.867, "V": 50.942,
+    "Cr": 51.996, "Mn": 54.938, "Fe": 55.845, "Co": 58.933, "Ni": 58.693, "Cu": 63.546,
+    "Zn": 65.38, "Ga": 69.723, "Ge": 72.630, "Zr": 91.224, "Nb": 92.906, "Mo": 95.95,
+    "Ru": 101.07, "Rh": 102.91, "Pd": 106.42, "Ag": 107.87, "Sn": 118.71, "Hf": 178.49,
+    "Ta": 180.95, "W": 183.84, "Re": 186.21, "Ir": 192.22, "Pt": 195.08, "Au": 196.97,
+    "Pb": 207.2,
+}
+
+
+def parse_pair(text):
+    """'Co,Al' -> ('Co', 'Al'): base element, then the element the column holds."""
+    parts = [p.strip() for p in str(text).split(",")]
+    if len(parts) != 2:
+        raise ValueError(f"--to-atpct needs BASE,SOLUTE such as Co,Al, not {text!r}")
+    for p in parts:
+        if p not in ATOMIC_MASS:
+            raise ValueError(f"unknown element {p!r} (known: {', '.join(sorted(ATOMIC_MASS))})")
+    return parts[0], parts[1]
