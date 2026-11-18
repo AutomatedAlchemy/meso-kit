@@ -22,7 +22,7 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 | File | Content |
 |---|---|
 | `main.py` | advertise guard, skill text, parser, one simrun Calculation per solver, `doctor` |
-| `simrun.py` | byte-identical copy of `_shared/simrun.py`; never edit it here |
+| `simrun.py` | byte-identical copy of `../simrun/simrun.py`; never edit it here |
 | `worker.py` | runs in the run folder: dispatches on `job["calculation"]`, writes `summary.json` |
 | `meso_common.py` | check records, `write_film` (film/ contract), atomic CSV/npy writers |
 | `meso_expr.py` | whitelist evaluator for `--D "expr:..."` (AST walk, never `eval`); time/temperature units |
@@ -38,7 +38,7 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 - Run folders `~/meso-kit/runs/<name>-N/` (`MESO_KIT_RUNS`). `result.json` carries `values`,
   `outputs` (`film_dir` = `film`, ising also `film_dir_T2.60` ...) and `checks`.
   `collect` and every solver command exit 3 on a failed check.
-- `film/` after the film contract of the kit family: diffusion kind `profile` (with `reference.npy` = erf
+- `film/` after `../simrun/docs/common.md`: diffusion kind `profile` (with `reference.npy` = erf
   solution for constant D and step/slab start); phasefield, ising, kmc kind `field`
   (float32 (K, H, W)); `curves.csv` with `t` first, the sync column in it too, empty cells
   for values not computed. `meta.json` has German titles and notes and `curve_default`
@@ -109,8 +109,8 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 ## Tests
 
 ```bash
-python3 -m pytest -q meso_kit
-MESO_KIT_SLOW=1 python3 -m pytest -q meso_kit
+python3 -m pytest -q meso-kit
+MESO_KIT_SLOW=1 python3 -m pytest -q meso-kit
 ```
 
 The default suite (about 15 s) runs small cases of every check, the expression evaluator,
