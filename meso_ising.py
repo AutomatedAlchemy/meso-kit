@@ -41,12 +41,12 @@ def onsager_energy(T):
                                       * float(ellipk(k * k)))
 
 
-def _t_text(T):
-    """A temperature for a German film title, at least one decimal: 2.0 -> '2,0', 2.27 -> '2,27'."""
+def _t_text(T, lang="en"):
+    """A temperature for a film title, at least one decimal: 2.0 -> '2.0' ('2,0' in German)."""
     text = format(float(T), ".4g")
     if "." not in text and "e" not in text:
         text += ".0"
-    return text.replace(".", ",")
+    return text.replace(".", ",") if lang == "de" else text
 
 
 def _neighbours(s):
@@ -247,16 +247,25 @@ def run(params, outdir="."):
                 therm = int(params["therm"])
                 every = out["snap_every"]
                 last = out["snap_sweeps"][-1]
-                tail = "" if last % every == 0 else f" und nach dem letzten Sweep ({last})"
-                note = (f"Bild alle {every} Sweeps{tail}; curves.csv hat |M| nach jedem Sweep; "
-                        f"die ersten {therm} Sweeps sind Thermalisierung (nicht gemittelt)")
+                lang = mc.lang_of(params)
+                tx = lambda en, de: mc.tr(lang, en, de)          # noqa: E731
+                tail = ("" if last % every == 0
+                        else tx(f" and after the last sweep ({last})",
+                               f" und nach dem letzten Sweep ({last})"))
+                note = tx(f"one frame every {every} sweeps{tail}; curves.csv has |M| after every "
+                         f"sweep; the first {therm} sweeps are thermalisation (not averaged)",
+                         f"Bild alle {every} Sweeps{tail}; curves.csv hat |M| nach jedem Sweep; "
+                         f"die ersten {therm} Sweeps sind Thermalisierung (nicht gemittelt)")
                 meta = {"kit": "meso-kit", "run": os.path.basename(os.path.abspath(outdir)),
-                        "title": f"Ising-Modell {L}x{L}, T = {_t_text(temps[i])}", "unit_t": "Sweeps",
+                        "lang": lang,
+                        "title": f"{tx('Ising model', 'Ising-Modell')} {L}x{L}, "
+                                 f"T = {_t_text(temps[i], lang)}", "unit_t": "sweeps" if lang == "en" else "Sweeps",
                         "sync_default": "t", "curve_default": "absM",
                         "columns": {"absM": {"label": "|M|", "unit": ""}},
-                        "field_label": "Spin", "field_values": [-1, 1],
+                        "field_label": tx("spin", "Spin"), "field_values": [-1, 1],
                         "cmap": "gray", "vmin": -1.0, "vmax": 1.0,
-                        "extent": [0.0, float(L), 0.0, float(L)], "unit_xy": "Gitterplätzen",
+                        "extent": [0.0, float(L), 0.0, float(L)],
+                        "unit_xy": tx("lattice sites", "Gitterplätzen"),
                         "x_label": "x", "y_label": "y", "T": temps[i], "L": L,
                         "start": params.get("start", "cold"), "film_every": every,
                         "therm": therm, "note": note}

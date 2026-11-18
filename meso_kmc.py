@@ -115,13 +115,17 @@ def run(params, outdir="."):
     field = np.array(field, dtype=np.float32)
     vmax = float(np.percentile(field[min(3, len(field) - 1)], 99.9)) or float(field.max())
     curves = (["t", "MSD_A2", "MSD_theory_A2"], [(t, m * a * a, 4 * d_theory * t) for t, m in zip(ts, msd)])
-    meta = {"kit": "meso-kit", "run": os.path.basename(os.path.abspath(outdir)),
-            "title": f"kMC Leerstellen, {walkers} Läufer, Γ = {mc.de_num(gamma)} 1/s", "unit_t": "s",
+    lang = mc.lang_of(params)
+    L = lambda en, de: mc.tr(lang, en, de)          # noqa: E731
+    meta = {"kit": "meso-kit", "run": os.path.basename(os.path.abspath(outdir)), "lang": lang,
+            "title": L(f"kMC vacancies, {walkers} walkers, Γ = {mc.num(gamma, '.3g', lang)} 1/s",
+                       f"kMC Leerstellen, {walkers} Läufer, Γ = {mc.num(gamma, '.3g', lang)} 1/s"),
+            "unit_t": "s",
             "sync_default": "t", "curve_default": "MSD_A2",
             "columns": {"msd": {"label": "<R²>", "unit": "Å²"},
-                        "MSD_A2": {"label": "<R²> gemessen", "unit": "Å²"},
+                        "MSD_A2": {"label": L("<R²> measured", "<R²> gemessen"), "unit": "Å²"},
                         "MSD_theory_A2": {"label": "<R²> = 4 D t", "unit": "Å²"}},
-            "field_label": "Aufenthaltsdichte", "cmap": "magma", "vmin": 0.0, "vmax": vmax,
+            "field_label": L("residence density", "Aufenthaltsdichte"), "cmap": "magma", "vmin": 0.0, "vmax": vmax,
             "extent": [-half * a - a / 2, half * a + a / 2, -half * a - a / 2, half * a + a / 2],
             "unit_xy": "Å", "x_label": "x in Å", "y_label": "y in Å"}
     mc.write_film(os.path.join(outdir, "film"), meta, rows, ["msd"], field=field, curves=curves)

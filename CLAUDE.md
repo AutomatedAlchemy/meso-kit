@@ -45,15 +45,15 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 - Run folders `~/meso-kit/runs/<name>-N/` (`MESO_KIT_RUNS`). `result.json` carries `values`,
   `outputs` (`film_dir` = `film`, ising also `film_dir_T2.60` ...) and `checks`.
   `collect` and every solver command exit 3 on a failed check.
-- `film/` after the film contract of the kit family: diffusion kind `profile` (with `reference.npy` = erf
+- `film/` after the film contract (the document `docs/film.md` in the simrun repository): diffusion kind `profile` (with `reference.npy` = erf
   solution for constant D and step/slab start); phasefield, ising, kmc kind `field`
   (float32 (K, H, W)); `curves.csv` with `t` first, the sync column in it too, empty cells
-  for values not computed. `meta.json` has German titles and notes and `curve_default`
+  for values not computed. `meta.json` has titles, notes, column labels and unit names in English or German (`--lang en|de` on every solver command, default `en`, stored as `lang`) and `curve_default`
   (diffusion `max_abs_c`, phasefield `L_film`, ising `absM`, kmc `MSD_A2`). phasefield
-  snapshots are log-spaced, `sync_default` `log10_t` (empty at t = 0), `unit_t` `Zeiteinheiten`;
+  snapshots are log-spaced, `sync_default` `log10_t` (empty at t = 0), `unit_t` `time units` (`Zeiteinheiten` in German);
   film, `L_film`, `mean_abs_c` show replica 0 (seed `--seed`); `L`, `mean_c` are replica means;
   result.json has `L_end_over_n` (final L / n, no check). Every unit reads after "in":
-  phasefield `unit_xy` and L columns `Gitterabständen`, ising `unit_xy` `Gitterplätzen`. ising:
+  phasefield `unit_xy` and L columns `lattice spacings`, ising `unit_xy` `lattice sites` (German: `Gitterabständen`, `Gitterplätzen`). ising:
   `field_values` [-1, 1], |M| after every sweep from sweep 0, a snapshot every
   `--film-every` sweeps plus the last; further `--film-T` in `film_T2.27/` ...
 - Diffusion notation follows plain explicit/implicit Euler lecture scripts:

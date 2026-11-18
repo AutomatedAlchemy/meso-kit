@@ -12,7 +12,7 @@ KIT_DIR = Path(__file__).resolve().parents[1]
 MAIN = KIT_DIR / "main.py"
 
 DIFF = {"length": 6e-5, "nx": 61, "time": 40.0, "D": "1e-12", "bc": "fixed", "init": "step",
-        "c_left": 1.0, "c_right": 0.0, "dt": None, "r": 0.6, "frames": 200}
+        "c_left": 1.0, "c_right": 0.0, "dt": None, "r": 0.6, "frames": 200, "lang": "de"}
 
 
 def _main():
@@ -116,7 +116,7 @@ def test_phasefield_mean_abs_c_units_and_box_ratio(tmp_path):
     np = pytest.importorskip("numpy")
     mp = _mod("meso_phasefield")
     params = {"model": "ch", "n": 32, "replicas": 2, "steps": 60, "dt": 1.0, "c0": 0.0,
-              "noise": 0.05, "kappa": 1.0, "seed": 3, "frames": 10, "sample_every": 1}
+              "noise": 0.05, "kappa": 1.0, "seed": 3, "frames": 10, "sample_every": 1, "lang": "de"}
     values, checks, _ = mp.run(params, str(tmp_path))
     film = tmp_path / "film"
     meta = json.loads((film / "meta.json").read_text())
@@ -139,7 +139,7 @@ def test_phasefield_mean_abs_c_units_and_box_ratio(tmp_path):
 def test_ising_unit_reads_after_x_in(tmp_path):
     mi = _mod("meso_ising")
     params = {"L": [8], "T": [2.0], "sweeps": 60, "therm": 20, "seed": 1, "frames": 5,
-              "film_T": [2.0], "start": "hot"}
+              "film_T": [2.0], "start": "hot", "lang": "de"}
     mi.run(params, str(tmp_path))
     assert json.loads((tmp_path / "film" / "meta.json").read_text())["unit_xy"] == "Gitterplätzen"
 

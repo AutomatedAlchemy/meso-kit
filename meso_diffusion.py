@@ -32,8 +32,8 @@ FREEZE_LIMIT = 1e30       # stop updating a diverged profile (keeps float32 fini
 NP_FUNCS = {"exp": np.exp, "log": np.log, "sqrt": np.sqrt}
 REFERENCE_NOTE = {"fixed": "erf with mirror images for fixed ends (exact on the finite bar)",
                   "noflux": "erf with mirror images for zero flux at both ends (exact on the finite bar)"}
-SCHEME_DE = {"explicit": "explizit", "implicit": "implizit", "cn": "Crank-Nicolson"}
-de_num = mc.de_num
+SCHEME_NAME = {"explicit": ("explicit", "explizit"), "implicit": ("implicit", "implizit"),
+               "cn": ("Crank-Nicolson", "Crank-Nicolson")}
 FILM_UNSTABLE_FACTOR = 2   # unstable explicit run: film frames up to this multiple of the blow-up step
 
 
@@ -438,27 +438,41 @@ def run(params, outdir=".", profile_data=None):
     pad = 0.15 * (hi - lo if hi > lo else 1.0)
     curves = (["t", "step", "max_abs_c", "mass"],
               [(n * dt, n, peak, mass) for n, peak, mass in out["curve"]])
-    title = f"Diffusion 1D, {SCHEME_DE[scheme]}, r = {de_num(r)}"
-    notes = [f"letztes Bild bei t = {de_num(film_end * dt, '.4g')} s (Schritt {film_end})"]
+    lang = mc.lang_of(params)
+    L = lambda en, de: mc.tr(lang, en, de)          # noqa: E731
+    N = lambda v, f=".3g": mc.num(v, f, lang)       # noqa: E731
+    title = L(f"Diffusion 1D, {SCHEME_NAME[scheme][0]}, r = {N(r)}",
+              f"Diffusion 1D, {SCHEME_NAME[scheme][1]}, r = {N(r)}")
+    notes = [L(f"last frame at t = {N(film_end * dt, '.4g')} s (step {film_end})",
+               f"letztes Bild bei t = {N(film_end * dt, '.4g')} s (Schritt {film_end})")]
     if film_until is not None:
-        notes.append(f"Bilder in gleichen Abständen ab t = 0, angefordert bis "
-                     f"{de_num(float(film_until), '.4g')} s, auf ganze Zeitschritte gerundet "
-                     f"({len(steps)} Bilder)")
+        notes.append(L(f"frames equally spaced from t = 0, requested up to "
+                       f"{N(float(film_until), '.4g')} s, rounded to whole time steps "
+                       f"({len(steps)} frames)",
+                       f"Bilder in gleichen Abständen ab t = 0, angefordert bis "
+                       f"{N(float(film_until), '.4g')} s, auf ganze Zeitschritte gerundet "
+                       f"({len(steps)} Bilder)"))
     elif film_end < n_steps:
-        notes.append(f"Bilder decken die Schritte 0 bis {film_end} ab "
-                     f"({FILM_UNSTABLE_FACTOR}-mal der Schritt, an dem max|c| > 2 wird); "
-                     f"der Lauf geht bis Schritt {n_steps}")
+        notes.append(L(f"frames cover steps 0 to {film_end} ({FILM_UNSTABLE_FACTOR} times the step "
+                       f"at which max|c| exceeds 2); the run goes to step {n_steps}",
+                       f"Bilder decken die Schritte 0 bis {film_end} ab "
+                       f"({FILM_UNSTABLE_FACTOR}-mal der Schritt, an dem max|c| > 2 wird); "
+                       f"der Lauf geht bis Schritt {n_steps}"))
     if frozen is not None:
         cut = film_end < frozen <= (film_steps if film_until is not None else n_steps)
-        notes.append(f"ab Schritt {frozen} (t = {de_num(frozen * dt)} s) ist die Rechnung "
-                     f"zerfallen (max|c| > 1e30): danach keine Werte in curves.csv"
-                     + (" und keine Bilder; der Film endet davor" if cut else ""))
+        notes.append(L(f"from step {frozen} (t = {N(frozen * dt)} s) the calculation has diverged "
+                       f"(max|c| > 1e30): no values in curves.csv after that"
+                       + (" and no frames; the film ends before it" if cut else ""),
+                       f"ab Schritt {frozen} (t = {N(frozen * dt)} s) ist die Rechnung "
+                       f"zerfallen (max|c| > 1e30): danach keine Werte in curves.csv"
+                       + (" und keine Bilder; der Film endet davor" if cut else "")))
     meta = {"kit": "meso-kit", "run": os.path.basename(os.path.abspath(outdir)), "title": title,
             "unit_t": "s", "sync_default": "t", "curve_default": "max_abs_c",
-            "columns": {"step": {"label": "Zeitschritt", "unit": ""},
+            "lang": lang,
+            "columns": {"step": {"label": L("time step", "Zeitschritt"), "unit": ""},
                         "max_abs_c": {"label": "max |c|", "unit": ""},
-                        "mass": {"label": "Masse", "unit": ""}},
-            "field_label": "Konzentration c", "cmap": "viridis",
+                        "mass": {"label": L("mass", "Masse"), "unit": ""}},
+            "field_label": L("concentration c", "Konzentration c"), "cmap": "viridis",
             "vmin": lo - pad, "vmax": hi + pad,
             "extent": [float(x[0] * x_scale), float(x[-1] * x_scale), lo - pad, hi + pad],
             "unit_xy": x_unit, "x_label": f"x in {x_unit}", "y_label": "c",

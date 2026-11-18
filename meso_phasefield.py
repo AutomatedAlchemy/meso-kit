@@ -41,7 +41,8 @@ DEFAULT_TIME = {"ch": 1.0e4, "ac": 2000.0}
 DEFAULT_N = {"ch": 256, "ac": 512}
 DEFAULT_REPLICAS = {"ch": 1, "ac": 4}
 AXES = (-2, -1)
-UNIT_T = "Zeiteinheiten"   # model time (dimensionless), as the film readout shows it
+UNIT_T = ("time units", "Zeiteinheiten")   # model time (dimensionless), as the film readout shows it
+UNIT_XY = ("lattice spacings", "Gitterabständen")
 
 
 def log10_t(t):
@@ -263,32 +264,50 @@ def run(params, outdir="."):
     curves = (["t", "log10_t", "L_film", "mean_abs_c", "L", "L_sk", "energy", "mean_c"],
               list(zip(out["t"], [log10_t(t) for t in out["t"]], L_film, abs_film, out["L"],
                        out["L_sk"], out["energy"], out["mean"])))
-    name = "Cahn-Hilliard (erhalten)" if model == "ch" else "Allen-Cahn (nicht erhalten)"
+    lang = mc.lang_of(params)
+    L = lambda en, de: mc.tr(lang, en, de)          # noqa: E731
+    name = (L("Cahn-Hilliard (conserved)", "Cahn-Hilliard (erhalten)") if model == "ch"
+            else L("Allen-Cahn (not conserved)", "Allen-Cahn (nicht erhalten)"))
     seed = int(params["seed"])
     if replicas > 1:
-        film_note = (f"Film und Spalte L_film: Replikat 1 von {replicas} (Seed {seed}); "
-                     f"Spalte L ist der Mittelwert aller {replicas} Replikate (Seeds {seed} bis "
-                     f"{seed + replicas - 1}), an ihn ist der Exponent angepasst")
+        film_note = L(f"film and column L_film: replica 1 of {replicas} (seed {seed}); "
+                      f"column L is the mean of all {replicas} replicas (seeds {seed} to "
+                      f"{seed + replicas - 1}), the exponent is fitted to it",
+                      f"Film und Spalte L_film: Replikat 1 von {replicas} (Seed {seed}); "
+                      f"Spalte L ist der Mittelwert aller {replicas} Replikate (Seeds {seed} bis "
+                      f"{seed + replicas - 1}), an ihn ist der Exponent angepasst")
     else:
-        film_note = f"ein Lauf, Seed {seed}; L_film und L sind gleich"
-    meta = {"kit": "meso-kit", "run": os.path.basename(os.path.abspath(outdir)),
-            "title": f"{name}, {n}x{n}", "unit_t": UNIT_T, "sync_default": "log10_t",
+        film_note = L(f"one run, seed {seed}; L_film and L are equal",
+                      f"ein Lauf, Seed {seed}; L_film und L sind gleich")
+    unit_xy = L(*UNIT_XY)
+    meta = {"kit": "meso-kit", "run": os.path.basename(os.path.abspath(outdir)), "lang": lang,
+            "title": f"{name}, {n}x{n}", "unit_t": L(*UNIT_T), "sync_default": "log10_t",
             "curve_default": "L_film",
-            "columns": {"step": {"label": "Zeitschritt", "unit": ""},
+            "columns": {"step": {"label": L("time step", "Zeitschritt"), "unit": ""},
                         "log10_t": {"label": "log10 t", "unit": ""},
-                        "L_film": {"label": "L (gefilmtes Replikat)", "unit": "Gitterabständen"},
-                        "mean_abs_c": {"label": "mittleres |c| (gefilmtes Replikat)", "unit": ""},
-                        "L": {"label": f"L (Mittel über {replicas} Replikate)" if replicas > 1 else "L",
-                              "unit": "Gitterabständen"},
-                        "L_sk": {"label": "L aus dem Strukturfaktor", "unit": "Gitterabständen"},
-                        "energy": {"label": "freie Energie pro Platz", "unit": ""},
-                        "mean_c": {"label": f"mittleres c (Mittel über {replicas} Replikate)" if replicas > 1
-                                   else "mittleres c", "unit": ""}},
-            "field_label": "Ordnungsparameter c", "cmap": "RdBu_r", "vmin": -1.0, "vmax": 1.0,
-            "extent": [0.0, float(n), 0.0, float(n)], "unit_xy": "Gitterabständen",
+                        "L_film": {"label": L("L (filmed replica)", "L (gefilmtes Replikat)"),
+                                   "unit": unit_xy},
+                        "mean_abs_c": {"label": L("mean |c| (filmed replica)",
+                                                  "mittleres |c| (gefilmtes Replikat)"), "unit": ""},
+                        "L": {"label": (L(f"L (mean over {replicas} replicas)",
+                                          f"L (Mittel über {replicas} Replikate)")
+                                        if replicas > 1 else "L"), "unit": unit_xy},
+                        "L_sk": {"label": L("L from the structure factor", "L aus dem Strukturfaktor"),
+                                 "unit": unit_xy},
+                        "energy": {"label": L("free energy per site", "freie Energie pro Platz"),
+                                   "unit": ""},
+                        "mean_c": {"label": (L(f"mean c (mean over {replicas} replicas)",
+                                               f"mittleres c (Mittel über {replicas} Replikate)")
+                                             if replicas > 1 else L("mean c", "mittleres c")),
+                                   "unit": ""}},
+            "field_label": L("order parameter c", "Ordnungsparameter c"),
+            "cmap": "RdBu_r", "vmin": -1.0, "vmax": 1.0,
+            "extent": [0.0, float(n), 0.0, float(n)], "unit_xy": unit_xy,
             "x_label": "x", "y_label": "y", "model": model, "film_replica": 0, "film_seed": seed,
             "growth_exponent": values.get("growth_exponent"),
-            "note": "Bilder logarithmisch in t verteilt (Synchronisation über log10_t); " + film_note}
+            "note": L("frames spaced logarithmically in t (synchronised on log10_t); ",
+                      "Bilder logarithmisch in t verteilt (Synchronisation über log10_t); ")
+                    + film_note}
     mc.write_film(os.path.join(outdir, "film"), meta, rows, ["step", "log10_t"], field=field,
                   curves=curves)
     mc.save_npy(os.path.join(outdir, "c_final.npy"), np.asarray(out["final"], dtype=np.float32))

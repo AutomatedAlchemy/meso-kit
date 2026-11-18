@@ -123,7 +123,7 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
 
 ## Films (what simfilm reads)
 
-- Each film folder has `meta.json` (German title and labels, `unit_t`, `sync_default`,
+- Each film folder has `meta.json` (title, labels and unit names in the language of `--lang`, `en` by default, `de` for German; `lang`, `unit_t`, `sync_default`,
   `note` on how the film was sampled), `frames.csv` and `curves.csv` (first column `t`,
   same unit as the film). `curve_default` in `meta.json` names the `curves.csv` column a
   first curve panel should show: `max_abs_c` (diffusion), `L_film` (phasefield), `absM`
@@ -133,7 +133,7 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   max(1, steps/2000) steps.
 - phasefield: snapshots are log-spaced in t, `sync_default` is `log10_t`, which is in
   `frames.csv` and `curves.csv`. The row for t = 0 has an empty `log10_t` cell, so a film
-  synchronised on `log10_t` starts at the first frame with t above 0. `unit_t` is `Zeiteinheiten` (model time). The film shows
+  synchronised on `log10_t` starts at the first frame with t above 0. `unit_t` is `time units` (`Zeiteinheiten` with `--lang de`, model time). The film shows
   one replica (replica 1, the seed `--seed`). A curve next to the film uses `L_film`, the
   length scale of that replica; `L` is the mean over all replicas, which the exponent is
   fitted to (ac default: 4 replicas; ch: 1, then `L_film` = `L`).
@@ -485,7 +485,7 @@ def cmd_diffusion(args):
     params = {"length": args.length, "nx": args.nx, "time": T, "D": args.D, "scheme": args.scheme,
               "dt": args.dt, "r": args.r, "bc": args.bc, "c_left": args.c_left,
               "c_right": args.c_right, "frames": args.frames, "slab_width": args.slab_width,
-              "film_until": film_until}
+              "film_until": film_until, "lang": args.lang}
     if args.init in ("step", "slab"):
         params["init"] = args.init
     else:
@@ -547,7 +547,7 @@ def cmd_phasefield(args):
                          f"Use a smaller --n or fewer --frames")
     params = {"model": args.model, "n": n, "replicas": reps, "steps": args.steps, "dt": args.dt,
               "c0": args.c0, "noise": args.noise, "kappa": args.kappa, "seed": args.seed,
-              "frames": args.frames}
+              "frames": args.frames, "lang": args.lang}
     return _run("phasefield", params, args)
 
 
@@ -577,7 +577,7 @@ def cmd_ising(args):
                          f"about {need / 1e9:.1f} GB; the limit is {MAX_RUN_BYTES / 1e9:.0f} GB")
     params = {"L": args.L, "T": temps, "sweeps": args.sweeps, "therm": args.therm, "seed": args.seed,
               "frames": args.frames, "film_every": args.film_every, "film_T": film_t,
-              "start": args.start}
+              "start": args.start, "lang": args.lang}
     return _run("ising", params, args)
 
 
@@ -623,7 +623,8 @@ def cmd_kmc(args):
             raise UsageError(f"Gamma = nu exp(-Eb/(k_B T)) = {gamma:g} 1/s; it must be finite and "
                              f"positive (check --Eb, --T, --nu)")
     params = {"walkers": args.walkers, "jumps": args.jumps, "Eb": args.Eb, "T": args.T, "nu": args.nu,
-              "rate": args.rate, "a": args.a, "seed": args.seed, "frames": args.frames}
+              "rate": args.rate, "a": args.a, "seed": args.seed, "frames": args.frames,
+              "lang": args.lang}
     return _run("kmc", params, args)
 
 
@@ -752,6 +753,12 @@ def _solver_parser(sub, name, help_text, description):
     return p
 
 
+def _add_lang(p):
+    p.add_argument("--lang", choices=("en", "de"), default="en",
+                   help="language of the film/ titles, notes, column labels and unit names "
+                        "(default en; de for the German lecture)")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="meso-kit", description=__doc__.split("\n\n")[0])
     parser.add_argument("--install", action="store_true", help="install the meso-kit alias and the skill")
@@ -798,6 +805,7 @@ def build_parser():
                    help="film t = 0..T with --frames equally spaced frame times (rounded to whole "
                         "steps), for every scheme; seconds or 30s, 2min. Without it: the whole run, "
                         "or for an unstable explicit run steps 0 to 2 x the blow-up step")
+    _add_lang(p)
     p.set_defaults(func=cmd_diffusion)
 
     p = _solver_parser(sub, "diffusion-fit", "fit measured profiles: run as `diffusion fit DATA`",
@@ -849,6 +857,7 @@ def build_parser():
     p.add_argument("--kappa", type=float, default=1.0, help="gradient coefficient (default 1)")
     p.add_argument("--seed", type=int, default=1, help="random seed (default 1)")
     p.add_argument("--frames", type=int, default=120, help="snapshots in film/, log-spaced (default 120)")
+    _add_lang(p)
     p.set_defaults(func=cmd_phasefield)
 
     p = _solver_parser(sub, "ising", "2D Ising model, Metropolis, checkerboard",
@@ -867,6 +876,7 @@ def build_parser():
     p.add_argument("--film-every", type=int, metavar="N",
                    help="one snapshot every N sweeps (overrides --frames); the last sweep is always filmed")
     p.add_argument("--film-T", nargs="+", help="temperature(s) to film (default: the first; first L only)")
+    _add_lang(p)
     p.set_defaults(func=cmd_ising)
 
     p = _solver_parser(sub, "kmc", "kinetic Monte Carlo of vacancies on a square lattice",
@@ -881,6 +891,7 @@ def build_parser():
     p.add_argument("--a", type=float, default=1.0, help="jump length in Å (default 1)")
     p.add_argument("--seed", type=int, default=1, help="random seed (default 1)")
     p.add_argument("--frames", type=int, default=100, help="density maps in film/ (default 100)")
+    _add_lang(p)
     p.set_defaults(func=cmd_kmc)
 
     p = _solver_parser(sub, "accept", "full-size check cases of all solvers in one run",

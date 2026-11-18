@@ -51,7 +51,7 @@ def _recipes():
 
 
 DIFF = {"length": 6e-5, "nx": 61, "time": 40.0, "D": "1e-12", "bc": "fixed", "init": "step",
-        "c_left": 1.0, "c_right": 0.0, "dt": None, "r": 0.6, "frames": 200}
+        "c_left": 1.0, "c_right": 0.0, "dt": None, "r": 0.6, "frames": 200, "lang": "de"}
 
 
 # ── M1: overshoot and blow-up are two values ────────────────────────────────
@@ -176,7 +176,7 @@ def test_phasefield_curves_carry_log10_t_and_the_filmed_replica(tmp_path):
     np = pytest.importorskip("numpy")
     mp = _mod("meso_phasefield")
     params = {"model": "ac", "n": 32, "replicas": 3, "steps": 40, "dt": 1.0, "c0": 0.0,
-              "noise": 0.05, "kappa": 1.0, "seed": 7, "frames": 12, "sample_every": 1}
+              "noise": 0.05, "kappa": 1.0, "seed": 7, "frames": 12, "sample_every": 1, "lang": "de"}
     mp.run(params, str(tmp_path))
     film = tmp_path / "film"
     meta = json.loads((film / "meta.json").read_text())
@@ -207,7 +207,7 @@ def test_ising_film_every_and_dense_curve(tmp_path):
     np = pytest.importorskip("numpy")
     mi = _mod("meso_ising")
     params = {"L": [8], "T": [2.0, 2.27], "sweeps": 60, "therm": 20, "seed": 1, "frames": 200,
-              "film_every": 7, "film_T": [2.0, 2.27], "start": "hot"}
+              "film_every": 7, "film_T": [2.0, 2.27], "start": "hot", "lang": "de"}
     values, checks, outputs = mi.run(params, str(tmp_path))
     assert outputs["film_dir_T2.27"] == "film_T2.27"
     for folder in ("film", "film_T2.27"):

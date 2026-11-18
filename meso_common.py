@@ -25,9 +25,26 @@ def spec(name, value, unit="", lo=None, hi=None, warn_lo=None, warn_hi=None, not
             "lo": lo, "hi": hi, "warn_lo": warn_lo, "warn_hi": warn_hi, "note": note}
 
 
-def de_num(value, fmt=".3g") -> str:
-    """A number for German film text: decimal comma (0.6 -> '0,6')."""
-    return format(float(value), fmt).replace(".", ",")
+LANGS = ("en", "de")
+
+
+def lang_of(params) -> str:
+    """The film language of a run: 'en' (default) or 'de'."""
+    lang = (params or {}).get("lang") or "en"
+    if lang not in LANGS:
+        raise ValueError(f"lang must be one of {', '.join(LANGS)}, not {lang!r}")
+    return lang
+
+
+def tr(lang, en, de):
+    """The English or the German text, by film language."""
+    return de if lang == "de" else en
+
+
+def num(value, fmt=".3g", lang="en") -> str:
+    """A number for film text: decimal comma in German, decimal point in English."""
+    text = format(float(value), fmt)
+    return text.replace(".", ",") if lang == "de" else text
 
 
 def save_npy(path, array) -> None:
@@ -57,7 +74,7 @@ def _cell(value):
 
 def write_film(folder, meta: dict, frame_rows, sync_columns=(), *, field=None, mask=None,
                profile=None, x=None, reference=None, curves=None) -> str:
-    """Write a film/ folder after the contract in common.md and return its name.
+    """Write a film/ folder after the film contract (docs/film.md in the simrun repository) and return its name.
 
     frame_rows: list of (t, *sync values) per frame. field: (K, H, W); profile: (K, nx)
     with x (nx,) and an optional reference (K, nx). curves: (header, rows).

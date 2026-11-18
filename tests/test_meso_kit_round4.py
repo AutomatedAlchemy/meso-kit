@@ -17,7 +17,7 @@ READS_AFTER_IN = {"", "s", "µm", "m", "Å", "Å²", "Zeiteinheiten", "Sweeps",
                   "Gitterabständen", "Gitterplätzen"}
 
 PF = {"model": "ac", "n": 32, "replicas": 3, "steps": 30, "dt": 1.0, "c0": 0.0,
-      "noise": 0.05, "kappa": 1.0, "seed": 5, "frames": 8, "sample_every": 1}
+      "noise": 0.05, "kappa": 1.0, "seed": 5, "frames": 8, "sample_every": 1, "lang": "de"}
 
 
 def _main():
@@ -88,10 +88,10 @@ def _films(tmp_path):
         mp.run(dict(PF, model=model, replicas=reps), str(tmp_path / f"pf_{model}"))
         out[f"phasefield {model}"] = tmp_path / f"pf_{model}" / "film"
     mi.run({"L": [8], "T": [2.0, 2.5], "sweeps": 40, "therm": 10, "seed": 1, "frames": 5,
-            "film_T": [2.0, 2.5], "start": "hot"}, str(tmp_path / "is"))
+            "film_T": [2.0, 2.5], "start": "hot", "lang": "de"}, str(tmp_path / "is"))
     for folder in sorted((tmp_path / "is").glob("film*")):
         out[f"ising {folder.name}"] = folder
-    mk.run({"walkers": 200, "jumps": 50, "a": 2.86, "rate": 1e6, "seed": 1, "frames": 6},
+    mk.run({"walkers": 200, "jumps": 50, "a": 2.86, "rate": 1e6, "seed": 1, "frames": 6, "lang": "de"},
            str(tmp_path / "kmc"))
     out["kmc"] = tmp_path / "kmc" / "film"
     return out
