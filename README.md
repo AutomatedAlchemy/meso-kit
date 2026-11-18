@@ -10,40 +10,34 @@ Small solvers for a materials simulation lecture and for diffusion lab experimen
 
 Each solver checks itself against a known result (erf solution, Onsager magnetisation,
 coarsening exponents, `D = Γa²/4`) and writes a `film/` folder that `simfilm` turns into
-a video.
+a video. The folder layout is the film contract, the document `docs/film.md` in the
+`simrun` repository.
 
 ## Example
 
 [![Explicit against implicit Euler, Cahn-Hilliard against Allen-Cahn, the Ising model at three temperatures. Click for the full video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
 
 The GIF is a silent 10-second excerpt. Click it for the full 27-second video
-([docs/readme_demo.mp4](docs/readme_demo.mp4), 720p, 2.5 MB). It shows three runs of this
+([docs/readme_demo.mp4](docs/readme_demo.mp4), 720p, 2.6 MB). It shows three runs of this
 kit: the explicit Euler scheme at r = 0.6 zigzagging and blowing up while implicit Euler
-stays smooth, Cahn-Hilliard and Allen-Cahn coarsening with growth slopes 1/3 and 1/2, and
-the 2D Ising model at T = 2.0, 2.27 and 2.6 (the critical temperature is 2.269).
+stays smooth, Cahn-Hilliard and Allen-Cahn coarsening with growth slopes 1/3 and 1/2 (the exponent checks of both runs
+pass), and the 2D Ising model at T = 2.0, 2.27 and 2.6 (the critical temperature
+is 2.269).
 
-The runs (about 2 minutes):
+The runs (about 2 minutes). Their film text is English. `--lang de` writes the German
+titles, notes and unit names for the German lecture.
 
 ```bash
 meso-kit diffusion --scheme explicit --r 0.6 --length 6e-5 --nx 61 --time 40 --film-until 40 --name expl-video
 meso-kit diffusion --scheme implicit --r 0.6 --length 6e-5 --nx 61 --time 40 --film-until 40 --name impl-video
-meso-kit phasefield --model ch --n 256 --np 2 --name ch-video
-meso-kit phasefield --model ac --n 256 --replicas 1 --steps 500 --np 2 --name ac-video
+meso-kit phasefield --model ch --n 256 --np 4 --name ch-video
+meso-kit phasefield --model ac --n 256 --np 4 --name ac-video
 meso-kit ising --L 50 --T 2.0 2.27 2.6 --film-T 2.0 2.27 2.6 --start hot --sweeps 600 --therm 100 --film-every 5 --name ising-video
 ```
 
-The film folders carry German unit names in `meta.json`. For the English labels in the
-video they were replaced before rendering:
-
-```bash
-cd ~/meso-kit/runs
-sed -i 's/Gitterabständen/lattice spacings/g; s/Zeiteinheiten/time units/g; s/Gitterplätzen/lattice sites/g' \
-    ch-video-1/film/meta.json ac-video-1/film/meta.json ising-video-1/film*/meta.json
-```
-
 The three storyboards are [docs/readme_demo_1.json](docs/readme_demo_1.json) to
-`readme_demo_3.json` (1280 x 720, 9 s each). Render them with
-simfilm and join the three MP4 files with ffmpeg:
+`readme_demo_3.json` (1280 x 720, 9 s each). Render them from
+these runs with simfilm and join the three MP4 files with ffmpeg:
 
 ```bash
 for i in 1 2 3; do simfilm render docs/readme_demo_$i.json --np 1 -o film$i.mp4; done

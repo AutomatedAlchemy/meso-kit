@@ -74,7 +74,8 @@ def _cell(value):
 
 def write_film(folder, meta: dict, frame_rows, sync_columns=(), *, field=None, mask=None,
                profile=None, x=None, reference=None, curves=None) -> str:
-    """Write a film/ folder after the film contract (docs/film.md in the simrun repository) and return its name.
+    """Write a film/ folder after the film contract (docs/film.md in the simrun repository)
+    and return its name.
 
     frame_rows: list of (t, *sync values) per frame. field: (K, H, W); profile: (K, nx)
     with x (nx,) and an optional reference (K, nx). curves: (header, rows).
