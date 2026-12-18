@@ -10,8 +10,7 @@ Small solvers for a materials simulation lecture and for diffusion lab experimen
 
 Each solver checks itself against a known result (erf solution, Onsager magnetisation,
 coarsening exponents, `D = Γa²/4`) and writes a `film/` folder that `simfilm` turns into
-a video. The folder layout is the film contract, the document `docs/film.md` in the
-`simrun` repository.
+a video. The folder layout is the film contract in [docs/film.md](docs/film.md).
 
 ## Example
 
@@ -63,8 +62,8 @@ Before `--install` the alias does not exist yet: run `python3 main.py setup-venv
 first call. `main.py` itself uses the standard library only. The solvers run in an engine
 python: the variable `MESO_KIT_PYTHON`, else the tool-owned venv
 `~/.local/share/meso-kit/venv` that `setup-venv` creates from `requirements-engine.txt`
-(Python 3.11 or newer). Runs go to `~/meso-kit/runs/` (`MESO_KIT_RUNS`). `simrun.py` is a
-byte copy of the template in the `simrun` repository.
+(Python 3.11 or newer). Runs go to `~/meso-kit/runs/` (`MESO_KIT_RUNS`). `simrun.py` is the
+simrun template, the same file in every kit.
 
 ## Usage
 
