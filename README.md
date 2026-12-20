@@ -9,8 +9,8 @@ Small solvers for a materials simulation lecture and for diffusion lab experimen
 - `kmc`: kinetic Monte Carlo of vacancies
 
 Each solver checks itself against a known result (erf solution, Onsager magnetisation,
-coarsening exponents, `D = Γa²/4`) and writes a `film/` folder that `simfilm` turns into
-a video. The folder layout is the film contract in [docs/film.md](docs/film.md).
+coarsening exponents, `D = Γa²/4`) and writes a `film/` folder (a `frames.csv` plus PNG or `.npy` frames) that a video
+tool can render. The folder layout is the film contract in [docs/film.md](docs/film.md).
 
 ## Example
 
@@ -35,14 +35,8 @@ meso-kit ising --L 50 --T 2.0 2.27 2.6 --film-T 2.0 2.27 2.6 --start hot --sweep
 ```
 
 The three storyboards are [docs/readme_demo_1.json](docs/readme_demo_1.json) to
-`readme_demo_3.json` (1280 x 720, 9 s each). Render them from
-these runs with simfilm and join the three MP4 files with ffmpeg:
-
-```bash
-for i in 1 2 3; do simfilm render docs/readme_demo_$i.json --np 1 -o film$i.mp4; done
-ffmpeg -i film1.mp4 -i film2.mp4 -i film3.mp4 -filter_complex "concat=n=3:v=1:a=0" \
-    -c:v libx264 -crf 24 -pix_fmt yuv420p docs/readme_demo.mp4
-```
+`readme_demo_3.json` (1280 x 720, 9 s each). They say which film folders of these runs
+the video shows, in which order and over which time range.
 
 The GIF is 3.4 s of each film (film 1 from 1.2 s, film 2 from 3.0 s, film 3 from 0 s),
 10 frames per second, 720 px wide, with a palette from `palettegen` and `paletteuse`.
