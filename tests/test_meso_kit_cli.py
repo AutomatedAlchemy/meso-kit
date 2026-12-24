@@ -316,7 +316,9 @@ def test_german_csv_fit_and_init_match_the_point_files(env, tmp_path):
     assert a["values"] == b["values"]
 
 
-@pytest.mark.parametrize("text", ["x,c\n1,5,2,5\n", "x;c\n1,5;2.5\n", "x;c\n1.234,5;2\n"])
+@pytest.mark.parametrize("text", [
+    "x,c\n1,5,2,5\n", "x;c\n1,5;2.5\n", "x;c\n1.234,5;2\n", 'x,c\n"1,5","2,5"\n',
+    "x;c\n800;1\n900;2\n1.000;3\n1.100;4\n"])
 def test_unreadable_fit_table_exits_2(env, tmp_path, text):
     path = tmp_path / "bad.csv"
     path.write_text(text, encoding="utf-8")

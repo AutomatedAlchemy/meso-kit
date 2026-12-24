@@ -152,13 +152,18 @@ def d_range(text: str, c_lo: float, c_hi: float, points: int = 101):
     return min(values), max(values)
 
 
-# A number written with a decimal comma (0,5  -1,25e-3), with a decimal point (0.5), or with
-# thousands separators (1.234,5  1,234.5  1.234.567  1 234). One group alone (1,234 or 1.234)
-# is a decimal number, not a thousands group.
+# A number written with a decimal comma (0,5  -1,25e-3), with a decimal point (0.5), as a whole
+# number, or with thousands separators (1.234,5  1,234.5  1.234.567  1 234). One group alone
+# (1,234 or 1.234) is a decimal number here, not a thousands group, except in the case that
+# check_columns refuses (a column of whole numbers with cells such as 1.000 in it).
 _DEC_COMMA = re.compile(r"^[+-]?\d*,\d+(?:[eE][+-]?\d+)?$")
 _DEC_POINT = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$")
+_PLAIN = re.compile(r"^[+-]?\d+(?:[eE][+-]?\d+)?$")
 _THOUSANDS = re.compile(r"^[+-]?\d{1,3}(?:[.,\u00a0\u202f' ]\d{3})+(?:[.,]\d+)?$")
 _ONE_GROUP = re.compile(r"^[+-]?\d{1,3}[.,]\d{3}$")
+_GROUP_LOOKALIKE = re.compile(r"^[+-]?[1-9]\d{0,2}[.,]\d{3}$")
+_WHOLE_3 = re.compile(r"^[+-]?\d{3}$")
+_MISSING = ("n.d.", "nd", "n/a", "na", "nan", "-", "--")
 
 
 class TableError(ValueError):
@@ -166,6 +171,7 @@ class TableError(ValueError):
 
 
 def _cell_kind(cell):
+    """"thousands", "comma", "point", "plain" (a whole number) or None (not a number)."""
     cell = cell.strip()
     if _THOUSANDS.match(cell) and not _ONE_GROUP.match(cell):
         return "thousands"
@@ -173,20 +179,58 @@ def _cell_kind(cell):
         return "comma"
     if _DEC_POINT.match(cell):
         return "point"
+    if _PLAIN.match(cell):
+        return "plain"
     return None
 
 
-def detect_decimal(cells):
-    """The decimal sign of a table whose separator is not the comma: "," or ".".
-    Raises TableError for a table that cannot be read without guessing."""
-    kinds = {_cell_kind(c) for c in cells}
-    if "thousands" in kinds:
-        raise TableError("numbers with thousands separators (such as 1.234,5 or 1 234) cannot "
-                         "be read without guessing; export the numbers without them")
-    if "comma" in kinds and "point" in kinds:
-        raise TableError("some numbers have a decimal comma and some a decimal point; "
-                         "use one decimal sign in the whole table")
-    return "," if "comma" in kinds else "."
+def numeric_columns(rows):
+    """{column index: its non-empty cells} for the columns of a table (rows without the
+    header) in which every non-empty cell is a number. Empty cells and the marks n.d., n/a,
+    na, nan, - and -- are skipped. A column with other text in it is not numeric."""
+    out = {}
+    for j in range(max((len(r) for r in rows), default=0)):
+        cells = [r[j].strip() for r in rows if j < len(r)]
+        cells = [c for c in cells if c and c.lower() not in _MISSING]
+        if cells and all(_cell_kind(c) for c in cells):
+            out[j] = cells
+    return out
+
+
+def check_columns(rows, names=None, one_group=False):
+    """(decimal sign "," or ".", set of numeric column indices) of a table given as rows
+    without the header (see numeric_columns). Raises TableError, naming the column and the
+    first cell, for a table that cannot be read without guessing: a thousands separator, a
+    decimal comma next to a decimal point, and (one_group) a column of whole numbers of
+    three digits with cells such as 1.000 or 1,000 among them."""
+    cols = numeric_columns(rows)
+
+    def label(j):
+        return f"column '{names[j]}'" if names and j < len(names) and names[j] else f"column {j + 1}"
+
+    first = {}
+    for j, cells in cols.items():
+        for c in cells:
+            kind = _cell_kind(c)
+            if kind == "thousands":
+                raise TableError(f"{label(j)}: '{c}' has a thousands separator (such as 1.234,5 "
+                                 f"or 1 234); the number cannot be read without guessing. Export "
+                                 f"the numbers without thousands separators")
+            first.setdefault(kind, (j, c))
+        if one_group:
+            ones = [c for c in cells if _GROUP_LOOKALIKE.match(c)]
+            others = [c for c in cells if not _GROUP_LOOKALIKE.match(c)]
+            whole = [c for c in others if _WHOLE_3.match(c)]
+            if ones and whole and all(_PLAIN.match(c) for c in others):
+                raise TableError(f"{label(j)}: '{ones[0]}' may be a thousands number (1000) or "
+                                 f"a decimal number (1.0) next to the whole number '{whole[0]}'; "
+                                 f"it cannot be read without guessing. Write 1000 for a thousand")
+    if "comma" in first and "point" in first:
+        (jc, cc), (jp, cp) = first["comma"], first["point"]
+        raise TableError(f"some numbers have a decimal comma and some a decimal point "
+                         f"({label(jc)}: '{cc}', {label(jp)}: '{cp}'); use one decimal sign in "
+                         f"the whole table")
+    return ("," if "comma" in first else "."), set(cols)
 
 
 def sep_name(sep):
@@ -223,49 +267,65 @@ def read_table_text(path):
         rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
     except csv.Error as exc:
         raise TableError(f"{name} cannot be read as a table ({exc})") from None
-    if sep == ",":
-        width = len(rows[0]) if rows else 0
-        if any(len(r) > width for r in rows):
-            raise TableError(
-                f"{name}: a row has more values than the header ({width}). If the numbers have "
-                f"a decimal comma, the comma cannot also be the separator; save the table with "
-                f"';' or a tab as separator")
-        return text, sep, "."
+    width = len(rows[0]) if rows else 0
+    if sep == "," and any(len(r) > width for r in rows):
+        raise TableError(
+            f"{name}: a row has more values than the header ({width}). If the numbers have "
+            f"a decimal comma, the comma cannot also be the separator; save the table with "
+            f"';' or a tab as separator")
     try:
-        decimal = detect_decimal(c for r in rows for c in r)
+        decimal, numeric = check_columns(rows[1:], rows[0] if rows else None,
+                                         one_group=sep != ",")
+        if sep == "," and any(_cell_kind(c) == "comma" for j in numeric for c in
+                              (r[j] for r in rows[1:] if j < len(r))):
+            raise TableError("numbers with a decimal comma in a comma-separated table; the comma "
+                             "cannot be separator and decimal sign. Save the table with ';' or "
+                             "a tab as separator")
     except TableError as exc:
         raise TableError(f"{name}: {exc}") from None
     if decimal == ".":
         return text, sep, decimal
     out = io.StringIO()
     writer = csv.writer(out, delimiter=sep, lineterminator="\n")
-    for r in rows:
-        writer.writerow([c.strip().replace(",", ".") if _cell_kind(c) == "comma" else c for c in r])
+    for i, r in enumerate(rows):
+        writer.writerow([c.strip().replace(",", ".") if i and j in numeric and
+                         _cell_kind(c) == "comma" else c for j, c in enumerate(r)])
     return out.getvalue(), sep, decimal
+
+
+_DATA_TOKEN = re.compile(r"^[+-]?[\d.,]*\d[\d.,]*(?:[eE][+-]?\d+)?$")
+
+
+def _is_data_line(line):
+    """A line of numbers: not empty, not a comment, every token looks like a number."""
+    line = line.strip()
+    if not line or line.startswith("#"):
+        return False
+    return all(_DATA_TOKEN.match(t) for t in re.split(r"[;\t\s]+", line) if t)
 
 
 def read_numeric_table(path):
     """(rows, sep, decimal) of a text file of numbers: comma, semicolon, tab or space
-    separated; lines that are not all numbers are skipped. With ';' or a tab in the file
-    the numbers may have a decimal comma (only then is a comma not a separator). Raises
-    TableError when the numbers cannot be read without guessing, ValueError when no row
-    is left."""
+    separated; lines that are not all numbers are skipped. The separator and the decimal
+    sign come from the lines of numbers only (a comment or header line with a ';' counts for
+    nothing). With ';' or a tab in them the numbers may have a decimal comma (only then is a
+    comma not a separator). Raises TableError when the numbers cannot be read without
+    guessing, ValueError when no row is left."""
     with open(path, encoding="utf-8-sig", errors="replace") as handle:
         lines = handle.read().split("\n")
-    block = any(";" in ln or "\t" in ln for ln in lines)
+    data = [ln for ln in lines if _is_data_line(ln)]
+    block = any(";" in ln or "\t" in ln for ln in data)
     name = os.path.basename(str(path))
     decimal = "."
     if block:
-        cells = []
-        for ln in lines:
-            cells.extend(re.split(r"[;\t]", ln))
-            cells.extend(re.split(r"[;\t\s]+", ln))
+        grid = [[c for c in re.split(r"[;\t]" if re.search(r"[;\t]", ln) else r"\s+", ln.strip())]
+                for ln in data]
         try:
-            decimal = detect_decimal(cells)
+            decimal, _ = check_columns(grid, one_group=True)
         except TableError as exc:
             raise TableError(f"{name}: {exc}") from None
-    sep = (";" if any(";" in ln for ln in lines) else "\t" if block else
-           "," if any("," in ln for ln in lines) else " ")
+    sep = (";" if any(";" in ln for ln in data) else "\t" if block else
+           "," if any("," in ln for ln in data) else " ")
     rows = []
     for line in lines:
         if decimal == ",":

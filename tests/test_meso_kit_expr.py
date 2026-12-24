@@ -167,15 +167,57 @@ def test_point_table_with_semicolons_is_unchanged(tmp_path):
 @pytest.mark.parametrize("lines, message", [
     (["x,c", "1,5,2,5"], "more values than the header"),
     (["x;c", "1,5;2.5"], "decimal comma and some a decimal point"),
-    (["x;c", "1.234,5;2,5"], "thousands separators"),
-    (["x;c", "1.234.567;2,5"], "thousands separators"),
-    (["x;c", "1 234;2,5"], "thousands separators"),
+    (["x;c", "1.234,5;2,5"], "thousands separator"),
+    (["x;c", "1.234.567;2,5"], "thousands separator"),
+    (["x;c", "1 234;2,5"], "thousands separator"),
+    (["x,c", '"0,5","1,5"', '"1,0","0,5"'], "decimal comma in a comma-separated table"),
+    (["x,c", '0,"0,002"', "1,1.002"], "decimal comma and some a decimal point"),
+    (["x;c", "800;1", "900;2", "1.000;3", "1.100;4"], "thousands number"),
+    (["x;c", "800;1", "900;2", "1,000;3", "1,100;4"], "thousands number"),
 ])
 def test_unreadable_tables_are_refused(tmp_path, lines, message):
     path = tmp_path / "t.csv"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         mx.read_table_text(path)
-    if ";" in lines[0]:
+    if ";" in lines[0] and "thousands number" not in message:
         with pytest.raises(ValueError, match=message):
             mx.read_numeric_rows(path)
+
+
+def test_refusal_names_the_column_and_the_cell(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("x;c [at.-%]\n800;1\n900;2\n1.000;3\n", encoding="utf-8")
+    with pytest.raises(mx.TableError, match=r"t.csv: column 'x': '1.000'.*'800'"):
+        mx.read_table_text(path)
+
+
+@pytest.mark.parametrize("lines", [
+    ["x;c", "0,1;1", "0,2;2"],                                     # decimals with ';'
+    ["x;c", "800;1", "900;2", "1.5;3", "1.000;4"],                 # another number of decimals
+    ["x;c", "0.500;1", "1.000;2", "2.000;3"],                      # all with three decimals
+    ["x;c", "1.000;1", "2.000;2", "3.000;3"],                      # no whole number of 3 digits
+])
+def test_whole_numbers_with_a_group_lookalike_only_refuse_the_one_case(tmp_path, lines):
+    path = tmp_path / "t.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert mx.read_table_text(path)[1] == ";"
+    mx.read_numeric_rows(path)
+
+
+def test_a_column_that_is_not_all_numbers_is_not_checked(tmp_path):
+    path = tmp_path / "lab.csv"
+    path.write_text("x;c;sample\n0;0,5;1 200\n10;0,25;S2\n20;0,125;1.200.300\n", encoding="utf-8")
+    text, sep, decimal = mx.read_table_text(path)
+    assert (sep, decimal) == (";", ",")
+    assert text.splitlines()[1:] == ["0;0.5;1 200", "10;0.25;S2", "20;0.125;1.200.300"]
+
+
+def test_init_file_with_a_semicolon_in_a_comment_keeps_the_comma_separator(tmp_path):
+    path = tmp_path / "init.csv"
+    path.write_text("# x in m; c\n0,1\n0.5,1\n1,0\n", encoding="utf-8")
+    rows, sep, decimal = mx.read_numeric_table(path)
+    assert (sep, decimal) == (",", ".")
+    assert rows == [[0.0, 1.0], [0.5, 1.0], [1.0, 0.0]]
+    path.write_text("x [m]; c\n0,1\n0.5,1\n1,0\n0.0005,1\n", encoding="utf-8")
+    assert mx.read_numeric_rows(path)[1] == [0.5, 1.0]

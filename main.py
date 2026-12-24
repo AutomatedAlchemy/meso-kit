@@ -154,7 +154,8 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   `--init step|slab|FILE` (FILE: CSV with x in m and c, or one c per grid point).
   A CSV (`--init` file or `diffusion fit` table) may use `;` or a tab with decimal commas; the
   line on stderr names the separator and decimal sign found. A table that mixes decimal signs,
-  has thousands separators or uses the comma as separator and decimal sign is refused, exit 2.
+  has thousands separators (also `1.000` next to whole numbers such as 800) or uses the comma
+  as separator and decimal sign is refused, exit 2.
 - `diffusion` reports three steps, each with its time in s (result.json `values`, the
   printed summary and the note of the check `stable`), in the order they happen:
   `first_nonmonotone_step`/`_t`, the first step at which a start that was monotone is no

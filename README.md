@@ -110,11 +110,24 @@ The numbers are the same as from the same table written with points.
 meso-kit diffusion fit examples/profile_de.csv --method erf --time 1h --unit-x um
 ```
 
-The kit refuses a CSV that it cannot read without guessing, with a message and exit code 2:
-a comma as separator and as decimal sign, decimal commas mixed with decimal points, and
-thousands separators (1.234,5 or 1 234). Write such a table again with `;` as separator,
-one decimal sign and no thousands separators. A CSV with a decimal comma needs `;` or a tab
-as separator. In a `--init` file without `;` and tab, a comma is a separator.
+The kit refuses a CSV that it cannot read without guessing, with a message that names the
+column and the first cell, and exit code 2:
+
+- a comma as separator and as decimal sign (a comma-separated table with `"0,5"` in quotes),
+- decimal commas mixed with decimal points,
+- thousands separators (`1.234,5`, `1.234.567`, `1 234`),
+- a column of whole numbers of three digits with cells such as `1.000` among them (with `;`
+  or a tab as separator). It may mean 1000 or 1.0. Write 1000.
+
+Write such a table again with `;` as separator, one decimal sign and no thousands separators.
+A CSV with a decimal comma needs `;` or a tab as separator. In a `--init` file without `;` and
+tab in its lines of numbers, a comma is a separator. Only lines of numbers count there: a header
+or comment line with a `;` changes nothing.
+
+In a table for `diffusion fit` a column is checked when every cell in it is a number. A column
+that has other text in it, such as sample names, is not checked. A column of sample numbers
+such as `1,5` or `1 200` is checked, also when the fit does not use it. A cell that is one
+group alone (`1.234`) is a decimal number, except in the case of whole numbers above.
 
 ## Tests and licence
 
