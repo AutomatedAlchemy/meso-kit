@@ -198,8 +198,24 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
 - `diffusion fit`: `--time`/`--temperature` take units (201h, 30min, 1100C, 1373K).
   `matano` with several sheets and temperatures also fits Arrhenius on the mean D
   (`--avg-range LO HI` in the units of the c column, default 10-90 % of the step).
-  `layer` reads t and w (`--t-col --w-col --unit-t s|min|h --unit-w um|mm|m`) and needs
-  `--dx-cu` (mole-fraction difference) for D = w^2/(24 dx_Cu t). `arrhenius` reads T and D
+  `erf` and `matano` take the position column by a whole word in its name (`pos`, `position`, `x`,
+  `distance`, `depth`, `ort`, `abstand`), else the first number column. `--x-col --c-col` choose.
+- `diffusion fit --method layer` fits w^2 = k t to a table of anneal time t and layer width w:
+  - Columns are found by a whole word in the name (`time`, `t`, `zeit`, `dauer`; `width`, `w`,
+    `thickness`, `dicke`, `breite` and a few more), with a unit allowed (`Zeit_min`, `Dicke (um)`).
+    If that does not decide, the fit stops with exit 2 and names the columns. Then give
+    `--t-col NAME --w-col NAME`.
+  - `--unit-t s|min|h|d` (default s, seconds) and `--unit-w um|nm|mm|m` (default um). Ask the user
+    for the units when the table does not name them: minutes read as seconds give a k 60 times too
+    large. A unit in the column name that contradicts the option or the default stops the fit.
+    The output names the columns and units used.
+  - `--dx-cu` is the mole-fraction difference, a fraction above 0 and up to 1 (0.25, not 25). With
+    it the fit also gives D = k/(24 dx_Cu), valid only for an A2B/AB/AB2 couple with a linear
+    gradient in the layer. Without it the fit gives k alone.
+  - It prints the exponent n of w ~ t^n with a 95 % interval. This tests the square-root law, R^2
+    does not. The check `exponent` warns when 0.5 is outside the interval: then k depends on the
+    times used, and D is doubtful. It needs at least three different times.
+- `diffusion fit --method arrhenius` reads T and D
   (`--T-col --D-col --unit-T K|C`).
 - `phasefield`: L(t) = 2 n^2 / (interface pairs) is the period of the pattern, about twice
   the width of one domain. Before the field has separated (mean |c| below 0.5; column
@@ -888,7 +904,7 @@ def build_parser():
     p.add_argument("--method", required=True, choices=("erf", "matano", "layer", "arrhenius"),
                    help="erf fit, Boltzmann-Matano, parabolic layer growth or Arrhenius")
     p.add_argument("--sheet", nargs="+", help="XLSX sheet name(s), or `all` (default: the first sheet)")
-    p.add_argument("--x-col", help="position column (default: first column with 'pos' in its name)")
+    p.add_argument("--x-col", help="position column (default: the column named pos, x, distance, depth, ...; else the first number column)")
     p.add_argument("--c-col", help="concentration column (default: next numeric column)")
     p.add_argument("--unit-x", default="m", help="unit of the position column: m, mm, um (default m)")
     p.add_argument("--time", nargs="+", help="anneal time per sheet: 201h, 30min, seconds")
