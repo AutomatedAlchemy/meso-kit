@@ -8,7 +8,10 @@
 from __future__ import annotations
 
 import ast
+import csv
+import io
 import math
+import os
 import re
 
 ALLOWED_FUNCS = ("exp", "log", "sqrt")
@@ -149,25 +152,143 @@ def d_range(text: str, c_lo: float, c_hi: float, points: int = 101):
     return min(values), max(values)
 
 
-def read_numeric_rows(path):
-    """Rows of numbers from a text file (comma, semicolon, tab or space separated);
-    lines that are not all numbers are skipped. Raises ValueError when none is left."""
+# A number written with a decimal comma (0,5  -1,25e-3), with a decimal point (0.5), or with
+# thousands separators (1.234,5  1,234.5  1.234.567  1 234). One group alone (1,234 or 1.234)
+# is a decimal number, not a thousands group.
+_DEC_COMMA = re.compile(r"^[+-]?\d*,\d+(?:[eE][+-]?\d+)?$")
+_DEC_POINT = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$")
+_THOUSANDS = re.compile(r"^[+-]?\d{1,3}(?:[.,\u00a0\u202f' ]\d{3})+(?:[.,]\d+)?$")
+_ONE_GROUP = re.compile(r"^[+-]?\d{1,3}[.,]\d{3}$")
+
+
+class TableError(ValueError):
+    """A text table that cannot be read without guessing (main.py ends with exit code 2)."""
+
+
+def _cell_kind(cell):
+    cell = cell.strip()
+    if _THOUSANDS.match(cell) and not _ONE_GROUP.match(cell):
+        return "thousands"
+    if _DEC_COMMA.match(cell):
+        return "comma"
+    if _DEC_POINT.match(cell):
+        return "point"
+    return None
+
+
+def detect_decimal(cells):
+    """The decimal sign of a table whose separator is not the comma: "," or ".".
+    Raises TableError for a table that cannot be read without guessing."""
+    kinds = {_cell_kind(c) for c in cells}
+    if "thousands" in kinds:
+        raise TableError("numbers with thousands separators (such as 1.234,5 or 1 234) cannot "
+                         "be read without guessing; export the numbers without them")
+    if "comma" in kinds and "point" in kinds:
+        raise TableError("some numbers have a decimal comma and some a decimal point; "
+                         "use one decimal sign in the whole table")
+    return "," if "comma" in kinds else "."
+
+
+def sep_name(sep):
+    return {"\t": "tab", ",": "comma", ";": "semicolon", " ": "space"}.get(sep, repr(sep))
+
+
+def table_format_line(name, sep, decimal):
+    """One line that says what was detected in a text table."""
+    return (f"{name}: separator {sep_name(sep)}, decimal sign "
+            f"{'comma' if decimal == ',' else 'point'}")
+
+
+def is_excel_file(path):
+    return str(path).lower().endswith((".xlsx", ".xlsm", ".xls"))
+
+
+def read_table_text(path):
+    """(text, sep, decimal) of a CSV table for the pandas reader. The separator is ';' if
+    the first line has one, else a tab if it has one, else ','. With ';' or a tab the
+    numbers may have a decimal comma; the text then has decimal points, so the numbers are
+    the same as from the table written with points. A UTF-8 byte order mark and Windows
+    line ends are accepted. Raises TableError for a table that cannot be read without
+    guessing."""
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    name = os.path.basename(str(path))
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise TableError(f"{name} is not UTF-8 text; save it as 'CSV UTF-8'") from None
+    first = next((ln for ln in text.splitlines() if ln.strip()), "")
+    sep = ";" if ";" in first else "\t" if "\t" in first else ","
+    try:
+        rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
+    except csv.Error as exc:
+        raise TableError(f"{name} cannot be read as a table ({exc})") from None
+    if sep == ",":
+        width = len(rows[0]) if rows else 0
+        if any(len(r) > width for r in rows):
+            raise TableError(
+                f"{name}: a row has more values than the header ({width}). If the numbers have "
+                f"a decimal comma, the comma cannot also be the separator; save the table with "
+                f"';' or a tab as separator")
+        return text, sep, "."
+    try:
+        decimal = detect_decimal(c for r in rows for c in r)
+    except TableError as exc:
+        raise TableError(f"{name}: {exc}") from None
+    if decimal == ".":
+        return text, sep, decimal
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=sep, lineterminator="\n")
+    for r in rows:
+        writer.writerow([c.strip().replace(",", ".") if _cell_kind(c) == "comma" else c for c in r])
+    return out.getvalue(), sep, decimal
+
+
+def read_numeric_table(path):
+    """(rows, sep, decimal) of a text file of numbers: comma, semicolon, tab or space
+    separated; lines that are not all numbers are skipped. With ';' or a tab in the file
+    the numbers may have a decimal comma (only then is a comma not a separator). Raises
+    TableError when the numbers cannot be read without guessing, ValueError when no row
+    is left."""
+    with open(path, encoding="utf-8-sig", errors="replace") as handle:
+        lines = handle.read().split("\n")
+    block = any(";" in ln or "\t" in ln for ln in lines)
+    name = os.path.basename(str(path))
+    decimal = "."
+    if block:
+        cells = []
+        for ln in lines:
+            cells.extend(re.split(r"[;\t]", ln))
+            cells.extend(re.split(r"[;\t\s]+", ln))
+        try:
+            decimal = detect_decimal(cells)
+        except TableError as exc:
+            raise TableError(f"{name}: {exc}") from None
+    sep = (";" if any(";" in ln for ln in lines) else "\t" if block else
+           "," if any("," in ln for ln in lines) else " ")
     rows = []
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        for line in handle:
+    for line in lines:
+        if decimal == ",":
+            parts = [p.replace(",", ".") for p in re.split(r"[;\t\s]+", line.strip()) if p]
+        else:
             parts = [p for p in line.replace(";", ",").replace("\t", ",").replace(" ", ",")
                      .strip().split(",") if p]
-            if not parts:
-                continue
-            try:
-                row = [float(p) for p in parts]
-            except ValueError:
-                continue
-            if all(math.isfinite(v) for v in row):
-                rows.append(row)
+        if not parts:
+            continue
+        try:
+            row = [float(p) for p in parts]
+        except ValueError:
+            continue
+        if all(math.isfinite(v) for v in row):
+            rows.append(row)
     if not rows:
         raise ValueError(f"{path}: no rows of numbers")
-    return rows
+    return rows, sep, decimal
+
+
+def read_numeric_rows(path):
+    """Rows of numbers from a text file; see read_numeric_table."""
+    return read_numeric_table(path)[0]
 
 
 def parse_temperature_list(values, max_count=200):

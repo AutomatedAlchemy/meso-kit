@@ -97,6 +97,25 @@ Runs go to `~/meso-kit/runs/` (`MESO_KIT_RUNS`).
 Options are in `meso-kit <command> --help`. `meso-kit --print-skill` prints the full command
 list. Without the alias, run `python3 main.py` instead of `meso-kit`.
 
+## Tables of your own
+
+`diffusion fit DATA` reads XLSX or CSV. `diffusion --init FILE` reads a CSV of x and c. A CSV
+may use `,`, `;` or a tab as separator. With `;` or a tab the numbers may have a decimal
+comma, as German Excel writes them. A byte order mark and Windows line ends are accepted.
+Each run prints one line on stderr that names the separator and the decimal sign it found.
+The numbers are the same as from the same table written with points.
+`examples/profile_de.csv` is a small synthetic example:
+
+```bash
+meso-kit diffusion fit examples/profile_de.csv --method erf --time 1h --unit-x um
+```
+
+The kit refuses a CSV that it cannot read without guessing, with a message and exit code 2:
+a comma as separator and as decimal sign, decimal commas mixed with decimal points, and
+thousands separators (1.234,5 or 1 234). Write such a table again with `;` as separator,
+one decimal sign and no thousands separators. A CSV with a decimal comma needs `;` or a tab
+as separator. In a `--init` file without `;` and tab, a comma is a separator.
+
 ## Tests and licence
 
 ```bash

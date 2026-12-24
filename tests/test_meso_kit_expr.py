@@ -128,3 +128,54 @@ def test_read_numeric_rows(tmp_path):
     (tmp_path / "e.csv").write_text("x,c\n")
     with pytest.raises(ValueError):
         mx.read_numeric_rows(tmp_path / "e.csv")
+
+
+# ── tables with a decimal comma (German Excel) ──────────────────────────────
+
+POINT_ROWS = [["x [um]", "c"], ["0", "1.5"], ["10.25", "1.25e-3"], ["20", "-0.5"]]
+
+
+def _write(path, rows, sep, decimal, bom=False, crlf=False):
+    lines = [sep.join(c.replace(".", decimal) if i else c for c in r)
+             for i, r in enumerate(rows)]
+    data = ("\r\n" if crlf else "\n").join(lines) + ("\r\n" if crlf else "\n")
+    path.write_bytes((b"\xef\xbb\xbf" if bom else b"") + data.encode("utf-8"))
+    return path
+
+
+@pytest.mark.parametrize("sep", [";", "\t"])
+@pytest.mark.parametrize("bom, crlf", [(False, False), (True, True)])
+def test_decimal_comma_table_reads_like_the_point_table(tmp_path, sep, bom, crlf):
+    point = _write(tmp_path / "p.csv", POINT_ROWS, ",", ".")
+    german = _write(tmp_path / "g.csv", POINT_ROWS, sep, ",", bom, crlf)
+    text_p, sep_p, dec_p = mx.read_table_text(point)
+    text_g, sep_g, dec_g = mx.read_table_text(german)
+    assert (sep_p, dec_p, sep_g, dec_g) == (",", ".", sep, ",")
+    cells = lambda text, s: [ln.split(s) for ln in text.splitlines()]      # noqa: E731
+    assert cells(text_g, sep)[1:] == cells(text_p, ",")[1:]
+    assert mx.read_numeric_rows(german) == mx.read_numeric_rows(point) == [
+        [0.0, 1.5], [10.25, 1.25e-3], [20.0, -0.5]]
+    assert mx.table_format_line("g.csv", sep_g, dec_g).endswith("decimal sign comma")
+
+
+def test_point_table_with_semicolons_is_unchanged(tmp_path):
+    path = _write(tmp_path / "s.csv", POINT_ROWS, ";", ".", bom=True, crlf=True)
+    assert mx.read_table_text(path)[1:] == (";", ".")
+    assert mx.read_numeric_rows(path)[1] == [10.25, 1.25e-3]
+
+
+@pytest.mark.parametrize("lines, message", [
+    (["x,c", "1,5,2,5"], "more values than the header"),
+    (["x;c", "1,5;2.5"], "decimal comma and some a decimal point"),
+    (["x;c", "1.234,5;2,5"], "thousands separators"),
+    (["x;c", "1.234.567;2,5"], "thousands separators"),
+    (["x;c", "1 234;2,5"], "thousands separators"),
+])
+def test_unreadable_tables_are_refused(tmp_path, lines, message):
+    path = tmp_path / "t.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        mx.read_table_text(path)
+    if ";" in lines[0]:
+        with pytest.raises(ValueError, match=message):
+            mx.read_numeric_rows(path)

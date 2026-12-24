@@ -119,3 +119,25 @@ def test_run_matano_on_xlsx(tmp_path):
     assert all(c["value"] >= c["lo"] for c in checks if c["lo"] is not None)
     for f in outputs.values():
         assert (out / f).is_file()
+
+
+def test_german_csv_gives_the_same_table_as_points(tmp_path):
+    pd = pytest.importorskip("pandas")
+    x, c = mf.synthetic_erf(n=51)
+    frame = pd.DataFrame({"position [m]": x, "c": c, "note": ["a"] * len(x)})
+    point = tmp_path / "point.csv"
+    frame.to_csv(point, index=False)
+    german = tmp_path / "german.csv"
+    german.write_bytes(b"\xef\xbb\xbf" + frame.to_csv(index=False, sep=";", decimal=",",
+                                                       lineterminator="\r\n").encode("utf-8"))
+    (_, want), = mf.read_tables(point).items()
+    (_, got), = mf.read_tables(german).items()
+    pd.testing.assert_frame_equal(got, want, check_exact=True)
+
+
+def test_shipped_german_example_fits(tmp_path):
+    pytest.importorskip("pandas")
+    (_, df), = mf.read_tables(KIT_DIR / "examples" / "profile_de.csv").items()
+    x, c, _, x_col, c_col = mf._profile({"unit_x": "um"}, df)
+    assert (x_col, c_col, len(x)) == ("Position [µm]", "c [at.-%]", 21)
+    assert mf.fit_erf(x, c, 3600.0)["D_m2_s"] == pytest.approx(1.0e-12, rel=0.05)

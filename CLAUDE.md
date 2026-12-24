@@ -112,6 +112,10 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   (field, FFT and snapshots) and ising (lattice, series, snapshots); kmc refuses
   walkers x jumps above 5e7. `expr:` allows `**` only with a number exponent |p| <= 100
   and computes in floats. Bad data files end the worker with one `error:` line, exit 2.
+- Text tables (`diffusion fit` CSV, `--init` file): `meso_expr.read_table_text` and
+  `read_numeric_table` find the separator and the decimal sign (`;` and tab allow decimal
+  commas). `main.py` checks them before a run folder exists and refuses with exit 2 what cannot
+  be read without guessing (`TableError`). XLSX numbers are read by pandas as they are.
 - Out of scope: potts, ferro, sorption, Kirkendall/Darken, nanoindentation, remote hosts.
 
 ## Tests

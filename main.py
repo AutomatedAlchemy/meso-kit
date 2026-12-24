@@ -152,6 +152,9 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   (the 1e-9 guards against round-down, 0.3/0.1 gives 4 points).
   `--D` is a number or `expr:` with c, numbers, + - * / **, exp, log, sqrt.
   `--init step|slab|FILE` (FILE: CSV with x in m and c, or one c per grid point).
+  A CSV (`--init` file or `diffusion fit` table) may use `;` or a tab with decimal commas; the
+  line on stderr names the separator and decimal sign found. A table that mixes decimal signs,
+  has thousands separators or uses the comma as separator and decimal sign is refused, exit 2.
 - `diffusion` reports three steps, each with its time in s (result.json `values`, the
   printed summary and the note of the check `stable`), in the order they happen:
   `first_nonmonotone_step`/`_t`, the first step at which a start that was monotone is no
@@ -462,9 +465,13 @@ def cmd_diffusion(args):
         if not path.is_file():
             raise UsageError(f"--init: {args.init} is neither step, slab nor a file")
         try:
-            rows = mx.read_numeric_rows(path)
+            rows, sep, decimal = mx.read_numeric_table(path)
+        except mx.TableError as exc:
+            print(f"error: --init: {exc}", file=sys.stderr)
+            return 2
         except (OSError, ValueError) as exc:
             raise UsageError(f"--init: {exc}") from None
+        print(mx.table_format_line(path.name, sep, decimal), file=sys.stderr)
         width = min(len(r) for r in rows)
         if width == 1 and len(rows) != args.nx:
             raise UsageError(f"--init: {path.name} has one column with {len(rows)} values; "
@@ -503,6 +510,13 @@ def cmd_fit(args):
             handle.read(1)
     except OSError as exc:
         raise UsageError(f"{args.data}: cannot be read ({exc.strerror})") from None
+    if not mx.is_excel_file(data):
+        try:
+            _, sep, decimal = mx.read_table_text(data)
+        except mx.TableError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(mx.table_format_line(data.name, sep, decimal), file=sys.stderr)
     try:
         times = [mx.parse_time(t) for t in (args.time or [])]
         temps = [mx.parse_temperature(t) for t in (args.temperature or [])]
@@ -795,7 +809,8 @@ def build_parser():
     p.add_argument("--r", type=float, help="r = D_max dt/dx^2 sets dt (default 0.4)")
     p.add_argument("--bc", choices=("fixed", "noflux"), default="fixed",
                    help="fixed: ends keep their values; noflux: zero flux, mass conserved")
-    p.add_argument("--init", default="step", help="step, slab or a CSV file (x in m, c)")
+    p.add_argument("--init", default="step", help="step, slab or a CSV file (x in m, c); with ';' or a tab as separator the numbers may "
+                   "have a decimal comma")
     p.add_argument("--c-left", type=float, default=1.0, help="c left of the step / inside the slab")
     p.add_argument("--c-right", type=float, default=0.0, help="c right of the step / outside the slab")
     p.add_argument("--slab-width", type=float, help="slab width in m (default length/5)")
@@ -815,7 +830,7 @@ def build_parser():
                          "layer: w^2 = k t; D = w^2/(24 dx_Cu t) (D = w^2 / (24 dx_Cu t)).\n"
                          "arrhenius: ln D against 1/T; Q in kJ/mol and D0 with standard errors.")
     p.add_argument("data", metavar="DATA", help="CSV or XLSX file (copied into inputs/ of the run folder; the original "
-                        "path is kept in job.json)")
+                        "path is kept in job.json). A CSV with ';' or a tab as separator may have decimal commas")
     p.add_argument("--method", required=True, choices=("erf", "matano", "layer", "arrhenius"),
                    help="erf fit, Boltzmann-Matano, parabolic layer growth or Arrhenius")
     p.add_argument("--sheet", nargs="+", help="XLSX sheet name(s), or `all` (default: the first sheet)")

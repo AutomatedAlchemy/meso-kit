@@ -10,6 +10,7 @@ Formulas
 """
 from __future__ import annotations
 
+import io
 import math
 import os
 
@@ -31,8 +32,9 @@ R_GAS = 8.314462618  # J/(mol K)
 # ── reading ─────────────────────────────────────────────────────────────────
 
 def read_tables(path, sheets=None):
-    """{sheet name: DataFrame}. CSV gives one table named after the file. sheets: None
-    (first sheet), a list of names, or ["all"]."""
+    """{sheet name: DataFrame}. CSV gives one table named after the file (separator ';',
+    tab or ',', decimal comma allowed with ';' and tab, see meso_expr.read_table_text).
+    sheets: None (first sheet), a list of names, or ["all"]."""
     import pandas as pd
 
     path = str(path)
@@ -52,8 +54,8 @@ def read_tables(path, sheets=None):
         return {name: book[name] for name in wanted}
     if sheets and list(sheets) not in (["all"],):
         raise ValueError("--sheet only applies to XLSX files")
-    sep = ";" if open(path, encoding="utf-8", errors="replace").readline().count(";") else ","
-    return {os.path.splitext(os.path.basename(path))[0]: pd.read_csv(path, sep=sep)}
+    text, sep, _ = mx.read_table_text(path)
+    return {os.path.splitext(os.path.basename(path))[0]: pd.read_csv(io.StringIO(text), sep=sep)}
 
 
 def pick_column(df, name, after=None, hint=None):

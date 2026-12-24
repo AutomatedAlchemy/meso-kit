@@ -292,6 +292,39 @@ def test_diffusion_dc_noflux_from_file(env, tmp_path):
     assert any(i["role"] == "init_profile" for i in res["provenance"]["inputs"])
 
 
+def test_german_csv_fit_and_init_match_the_point_files(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    example = KIT_DIR / "examples" / "profile_de.csv"
+    point = tmp_path / "point.csv"
+    point.write_text(example.read_text(encoding="utf-8-sig").replace(",", ".").replace(";", ",")
+                     .replace("\r\n", "\n"), encoding="utf-8")
+    args = ("diffusion", "fit", "--method", "erf", "--time", "1h", "--unit-x", "um")
+    proc = cli(env, *args[:2], str(example), *args[2:], "--json", check=0)
+    german = json.loads(proc.stdout[proc.stdout.index("{"):])
+    plain = run_json(env, *args[:2], str(point), *args[2:])
+    assert german["values"] == plain["values"]
+    assert "profile_de.csv: separator semicolon, decimal sign comma" in proc.stderr
+    init = tmp_path / "init_de.csv"
+    init.write_text("x;c\r\n0;1\r\n0,0005;1\r\n0,00050001;0\r\n0,001;0\r\n", encoding="utf-8")
+    init_point = tmp_path / "init.csv"
+    init_point.write_text("x,c\n0,1\n0.0005,1\n0.00050001,0\n0.001,0\n")
+    common = ("diffusion", "--bc", "noflux", "--nx", "51", "--time", "600", "--frames", "3")
+    a = run_json(env, *common, "--init", str(init))
+    b = run_json(env, *common, "--init", str(init_point))
+    assert a["values"] == b["values"]
+
+
+@pytest.mark.parametrize("text", ["x,c\n1,5,2,5\n", "x;c\n1,5;2.5\n", "x;c\n1.234,5;2\n"])
+def test_unreadable_fit_table_exits_2(env, tmp_path, text):
+    path = tmp_path / "bad.csv"
+    path.write_text(text, encoding="utf-8")
+    proc = cli(env, "diffusion", "fit", str(path), "--method", "erf", "--time", "1h", check=2)
+    assert "error" in proc.stderr.lower() and "Traceback" not in proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
 def test_phasefield_run_and_film(env):
     pytest.importorskip("scipy")
     res = run_json(env, "phasefield", "--model", "ch", "--n", "32", "--steps", "100",
