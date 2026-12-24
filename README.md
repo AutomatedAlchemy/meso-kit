@@ -178,7 +178,8 @@ exponent n of w ~ t^n (log-log fit, 5 points): 0.487 +- 0.02, 95 % interval 0.42
 
 Columns and units:
 
-- The time column is the one whose name has the word `time`, `t`, `zeit`, `duration` or `dauer`.
+- The time column is the one whose name has the word `time`, `t`, `zeit`, `duration`, `dauer`, `glühzeit`, `auslagerungszeit` or
+  `haltezeit`.
   The width column has `width`, `w`, `thickness`, `layer`, `dicke`, `breite` or `schichtdicke`.
   A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). If the kit cannot tell, it stops and
   names the columns it found. Choose them with `--t-col NAME --w-col NAME`. A name with a power

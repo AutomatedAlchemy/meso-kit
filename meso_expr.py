@@ -438,7 +438,8 @@ def parse_pair(text):
 # Names that count as a column of its kind. A name is cut into words (at every sign that is
 # not a letter and between a small and a capital letter), so "Zeit_min" is zeit + min and
 # "thickness" is not time although it contains a t.
-LAYER_T_WORDS = ("time", "t", "zeit", "duration", "dauer")
+LAYER_T_WORDS = ("time", "t", "zeit", "duration", "dauer", "gl\u00fchzeit", "gluehzeit",
+                 "gl\u00fchdauer", "auslagerungszeit", "haltezeit")
 LAYER_W_WORDS = ("width", "w", "thickness", "layer", "dicke", "breite", "schichtdicke")
 PROFILE_X_WORDS = ("pos", "position", "distance", "depth", "ort", "abstand")
 # "x" counts as position only alone or with a length unit (x, x_um, x [mm]). In x_Al it is the

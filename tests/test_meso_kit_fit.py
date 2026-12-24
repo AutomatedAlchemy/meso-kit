@@ -157,7 +157,8 @@ def test_layer_columns_by_whole_words_not_by_the_letter_t():
     swapped = _frame(thickness=w, time=t)               # "thickness" contains a t
     assert mf.pick_layer_columns(swapped) == ("time", "thickness")
     for tn, wn in [("Zeit_min", "Dicke (um)"), ("t [min]", "w [um]"), ("Time/min", "Layer thickness"),
-                   ("Dauer", "Schichtdicke_um"), ("anneal_time", "LayerWidth"), ("T", "Breite")]:
+                   ("Dauer", "Schichtdicke_um"), ("Gl\u00fchzeit [h]", "Dicke"), ("Auslagerungszeit (min)", "Dicke"),
+                   ("Haltezeit", "Breite"), ("anneal_time", "LayerWidth"), ("T", "Breite")]:
         assert mf.pick_layer_columns(_frame(**{wn: w, tn: t})) == (tn, wn)
 
 
