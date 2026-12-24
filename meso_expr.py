@@ -563,8 +563,21 @@ def layer_units(params, t_col, w_col):
             layer_unit(params, "unit_w", w_col, LAYER_W_WORDS, LENGTH_UNIT_WORDS, "um", "unit-w"))
 
 
+def check_layer_times(times, name="time"):
+    """Stops with a TableError for a negative time or a table without a time above 0. A row
+    at time 0 is allowed (it counts for k, not for the exponent)."""
+    finite = [v for v in times if math.isfinite(v)]
+    negative = [v for v in finite if v < 0]
+    if negative:
+        raise TableError(f"column {name!r} has a negative time ({negative[0]:g}); an anneal time "
+                         f"cannot be negative. Correct or remove the row")
+    if not any(v > 0 for v in finite):
+        raise TableError(f"column {name!r} has no time above 0; the fit needs at least one "
+                         f"anneal time above 0")
+
+
 def check_layer_table(text, sep, params):
-    """Before the run: the columns and units of a layer table given as CSV text (see
+    """Before the run: the columns, units and times of a layer table given as CSV text (see
     read_table_text). Raises TableError as the worker would, so that main.py can stop with
     exit code 2 before a run folder exists."""
     rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
@@ -574,3 +587,11 @@ def check_layer_table(text, sep, params):
     numeric = [names[j] for j in sorted(numeric_columns(rows[1:])) if j < len(names)]
     t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"))
     layer_units(params, t_col, w_col)
+    j = names.index(t_col)
+    times = []
+    for r in rows[1:]:
+        try:
+            times.append(float(r[j]))
+        except (IndexError, ValueError):
+            pass
+    check_layer_times(times, t_col)

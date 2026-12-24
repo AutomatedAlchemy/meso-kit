@@ -202,7 +202,10 @@ What the fit assumes:
   n with its standard error and a 95 % interval from the t distribution, and writes them into
   `result.json`. It warns when 0.5 lies outside the interval: the width does not follow the
   square root of time within its scatter, so k changes with the times you use. With fewer than
-  three different times no exponent can be given. The interval is wide for few points.
+  three different times no exponent can be given. The interval is wide for few points. A row
+  at time 0 or with width 0 counts for k but not for the exponent (it needs the logarithm);
+  the output says how many rows it left out. A negative time, or a table without a time above 0,
+  is refused.
 
 ## Tests and licence
 

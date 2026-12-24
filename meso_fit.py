@@ -288,8 +288,10 @@ def layer_exponent(t, w):
     t = np.asarray(t, float)
     w = np.asarray(w, float)
     ok = np.isfinite(t) & np.isfinite(w) & (t > 0) & (w > 0)
+    left_out = int(len(t) - np.count_nonzero(ok))
     t, w = t[ok], w[ok]
     out = {"exponent": None, "exponent_se": None, "exponent_ci95": None, "exponent_n": int(len(t)),
+           "exponent_left_out": left_out,
            "exponent_half_in_ci95": None, "exponent_warning": None, "exponent_note": None}
     if len(np.unique(t)) < 3:
         out["exponent_note"] = "no exponent can be given: fewer than three different times"
@@ -532,6 +534,7 @@ def _run_layer(params, data_path, outdir):
     t_col, w_col = pick_layer_columns(df, params.get("t_col"), params.get("w_col"))
     (unit_t, src_t), (unit_w, src_w) = mx.layer_units(params, t_col, w_col)
     t, w = xy(df, t_col, w_col)
+    mx.check_layer_times(t, t_col)
     t = t * mx.parse_time("1" + unit_t)
     w = w * mx.LENGTH_UNITS[unit_w]
     fit = fit_layer(t, w, params.get("dx_cu"))

@@ -460,6 +460,29 @@ def test_layer_fit_with_the_same_width_at_every_time_writes_no_nan(env, tmp_path
     assert "nan" not in text.lower()
 
 
+def test_layer_fit_refuses_negative_times_and_a_table_without_a_time_above_zero(env, tmp_path):
+    pytest.importorskip("pandas")
+    for body, message in [("time,width\n-4,21\n9,29\n16,41\n25,49\n", "negative time (-4)"),
+                          ("time,width\n0,0\n0,0\n0,0\n", "no time above 0")]:
+        data = tmp_path / "layer.csv"
+        data.write_text(body)
+        proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+        assert message in proc.stdout + proc.stderr
+        assert "Traceback" not in proc.stdout + proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
+def test_layer_fit_says_how_many_rows_the_exponent_leaves_out(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,width\n0,5\n4,21\n9,29\n16,41\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=0)
+    assert "(log-log fit, 3 points)" in proc.stdout
+    assert "1 row(s) with time 0 or width 0 are left out of the exponent" in proc.stdout
+
+
 def test_layer_fit_with_two_times_gives_no_exponent(env, tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("scipy")

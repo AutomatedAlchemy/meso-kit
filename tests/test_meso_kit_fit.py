@@ -302,6 +302,25 @@ def test_layer_exponent_of_the_same_width_at_every_time_is_zero_and_finite():
     json.dumps(fit, allow_nan=False)                 # no NaN in result.json
 
 
+def test_layer_exponent_counts_the_rows_it_leaves_out():
+    fit = mf.layer_exponent([0.0, 4.0, 9.0, 16.0], [5e-6, 21e-6, 29e-6, 41e-6])
+    assert fit["exponent_n"] == 3 and fit["exponent_left_out"] == 1
+    assert mf.layer_exponent([4.0, 9.0, 16.0], [21e-6, 29e-6, 41e-6])["exponent_left_out"] == 0
+
+
+def test_layer_times_negative_or_all_zero_stop(tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("matplotlib")
+    for body, message in [("time,width\n-4,21\n9,29\n16,41\n", "negative time \\(-4\\)"),
+                          ("time,width\n0,0\n0,0\n0,0\n", "no time above 0")]:
+        path = tmp_path / "layer.csv"
+        path.write_text(body)
+        with pytest.raises(ValueError, match=message):
+            mf.run({"method": "layer"}, str(path), str(tmp_path))
+        with pytest.raises(ValueError, match=message):
+            mx.check_layer_table(body, ",", {})
+
+
 def test_layer_fit_k_and_d_unchanged_by_the_exponent():
     t = np.array([120.0, 300.0, 720.0, 1800.0, 4200.0])
     w = np.array([8.7e-6, 13.0e-6, 21.2e-6, 32.2e-6, 50.7e-6])    # 6 sqrt(t in min) um, scatter of 3 %

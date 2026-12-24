@@ -424,6 +424,9 @@ def format_layer(v):
         lines.append(f"exponent n of w ~ t^n (log-log fit, {v['exponent_n']} points): "
                      f"{_g(v['exponent'], '.3f')} +- {_g(v['exponent_se'], '.2f')}, 95 % interval "
                      f"{_g(lo, '.2f')} to {_g(hi, '.2f')} (the square-root law has n = 0.5)")
+    if v.get("exponent_left_out"):
+        lines.append(f"{v['exponent_left_out']} row(s) with time 0 or width 0 are left out of the exponent "
+                     f"(k uses them)")
     if v.get("exponent_warning"):
         lines.append(f"warning: 0.5 is outside the 95 % interval: {v['exponent_warning']}")
     return "\n".join(lines)
