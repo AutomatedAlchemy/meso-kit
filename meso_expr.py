@@ -306,7 +306,9 @@ def _is_data_line(line):
 
 def read_numeric_table(path):
     """(rows, sep, decimal) of a text file of numbers: comma, semicolon, tab or space
-    separated; lines that are not all numbers are skipped. The separator and the decimal
+    separated; lines before the first row of numbers (a header, comments) are skipped, and so
+    are empty lines and lines that start with #; any other line after the first row is
+    refused. The separator and the decimal
     sign come from the lines of numbers only (a comment or header line with a ';' counts for
     nothing). With ';' or a tab in them the numbers may have a decimal comma (only then is a
     comma not a separator). Raises TableError when the numbers cannot be read without
@@ -327,20 +329,23 @@ def read_numeric_table(path):
     sep = (";" if any(";" in ln for ln in data) else "\t" if block else
            "," if any("," in ln for ln in data) else " ")
     rows = []
-    for line in lines:
+    for n, line in enumerate(lines, start=1):
         if decimal == ",":
             parts = [p.replace(",", ".") for p in re.split(r"[;\t\s]+", line.strip()) if p]
         else:
             parts = [p for p in line.replace(";", ",").replace("\t", ",").replace(" ", ",")
                      .strip().split(",") if p]
-        if not parts:
-            continue
         try:
             row = [float(p) for p in parts]
         except ValueError:
-            continue
-        if all(math.isfinite(v) for v in row):
+            row = None
+        if row and all(math.isfinite(v) for v in row):
             rows.append(row)
+        elif rows and line.strip() and not line.strip().startswith("#"):
+            why = ("a number in quotes; write the numbers without quotes and use ';' or a tab "
+                   "as separator" if '"' in line else "text or a missing value between rows")
+            raise TableError(f"{name}: line {n} ({line.strip()[:40]!r}) is not a row of numbers: "
+                             f"{why}. Remove or correct the line")
     if not rows:
         raise ValueError(f"{path}: no rows of numbers")
     return rows, sep, decimal

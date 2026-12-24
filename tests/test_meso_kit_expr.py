@@ -123,11 +123,30 @@ def test_parse_temperature_list():
 
 def test_read_numeric_rows(tmp_path):
     f = tmp_path / "p.csv"
-    f.write_text("x;c\n0;1\n1e-3\t0\n\nnan,1\n")
+    f.write_text("x;c\n0;1\n1e-3\t0\n\n# end\n")
     assert mx.read_numeric_rows(f) == [[0.0, 1.0], [1e-3, 0.0]]
     (tmp_path / "e.csv").write_text("x,c\n")
     with pytest.raises(ValueError):
         mx.read_numeric_rows(tmp_path / "e.csv")
+
+
+@pytest.mark.parametrize("body, line, why", [
+    ('x,c\n0,1\n"0,5","0,5"\n1,0\n', 3, "a number in quotes"),
+    ("x;c\n0;1\n1'200;0,5\n1300;0,2\n", 3, "text or a missing value"),
+    ("x;c\n0;1\n0,5;n.v.\n1;0\n", 3, "text or a missing value"),
+    ("x,c\n0,1\n0.5,nan\n1,0\n", 3, "text or a missing value"),
+])
+def test_init_file_refuses_a_line_that_is_not_numbers_after_the_first_row(tmp_path, body, line, why):
+    path = tmp_path / "q.csv"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(mx.TableError, match=rf"q.csv: line {line} .*{why}"):
+        mx.read_numeric_table(path)
+
+
+def test_init_file_keeps_header_and_comment_lines_around_the_numbers(tmp_path):
+    path = tmp_path / "ok.csv"
+    path.write_text("# a comment; with a semicolon\nx,c\n0,1\n\n# note\n1,0\n", encoding="utf-8")
+    assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
 
 
 # ── tables with a decimal comma (German Excel) ──────────────────────────────

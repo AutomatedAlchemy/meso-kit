@@ -116,7 +116,8 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   `read_numeric_table` find the separator and the decimal sign (`;` and tab allow decimal
   commas). `main.py` checks them before a run folder exists and refuses with exit 2 what cannot
   be read without guessing (`TableError`). `check_columns` looks only at columns in which every
-  cell is a number. `--init` takes separator and decimal sign from its lines of numbers only.
+  cell is a number. `--init` takes separator and decimal sign from its lines of numbers only;
+  after its first row of numbers a line that is neither empty, a `#` comment nor a row is refused.
   XLSX numbers are read by pandas as they are.
 - `diffusion fit --method layer`: time and width columns are found by whole words in the name
   (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and

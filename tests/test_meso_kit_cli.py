@@ -279,6 +279,16 @@ def test_erf_fit_does_not_take_a_mole_fraction_x_Al_for_the_position(env, tmp_pa
     assert f"position = '{res['values']['x_col']}' in um, concentration = '{res['values']['c_col']}'" in text
 
 
+@pytest.mark.parametrize("body", ['x,c\n0,1\n"0,5","0,5"\n1,0\n', "x;c\n0;1\n1'200;0,5\n1300;0,2\n"])
+def test_init_file_with_a_line_that_is_not_numbers_is_refused_with_exit_2(env, tmp_path, body):
+    q = tmp_path / "q.csv"
+    q.write_text(body, encoding="utf-8")
+    proc = cli(env, "diffusion", "--init", str(q), "--nx", "41", "--length", "1", "--time", "1",
+               "--D", "1e-3", "--frames", "3", check=2)
+    assert "q.csv: line 3" in proc.stderr and "is not a row of numbers" in proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
 def test_bad_column_gives_one_error_line(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "p.csv"

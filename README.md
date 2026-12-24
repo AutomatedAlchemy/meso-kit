@@ -141,7 +141,9 @@ column and the first cell, and exit code 2:
 Write such a table again with `;` as separator, one decimal sign and no thousands separators.
 A CSV with a decimal comma needs `;` or a tab as separator. In a `--init` file without `;` and
 tab in its lines of numbers, a comma is a separator. Only lines of numbers count there: a header
-or comment line with a `;` changes nothing.
+or comment line with a `;` changes nothing. Lines before the first row of numbers (a header,
+comments) are skipped, and so are empty lines and lines that start with `#`. Any other line after
+the first row (a quoted number, `n.v.`, `1'200`) is refused with exit 2 and its line number.
 
 In a table for `diffusion fit` a column is checked when every cell in it is a number. A column
 that has other text in it, such as sample names, is not checked. A column of sample numbers
