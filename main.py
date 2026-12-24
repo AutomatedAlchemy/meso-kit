@@ -46,7 +46,7 @@ CMD = "meso-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Small teaching solvers for 1D diffusion, phase field, Ising and kinetic Monte Carlo, and fits of measured diffusion profiles (erf, Boltzmann-Matano, Arrhenius). Use for "fit D from this profile", "Cahn-Hilliard simulation", "Diffusionsprofil auswerten", "Schichtwachstum". NOT for MD (lammps-kit).
+description: Small teaching solvers for a materials simulation lecture (diffusion, phase field, Monte Carlo) and for diffusion lab experiments — 1D diffusion with explicit, implicit and Crank-Nicolson steps (stability limit r = D dt/dx^2 <= 0.5, the step where the explicit scheme blows up, erf solution, concentration-dependent D(c)), evaluation of measured concentration profiles from CSV/XLSX (erf fit, Boltzmann-Matano with Matano plane and wt% to at% conversion, parabolic layer growth w^2 = k t, Arrhenius Q and D0), Cahn-Hilliard versus Allen-Cahn phase field (coarsening exponents 1/3 and 1/2), 2D Ising model with Metropolis (magnetisation, energy, Binder cumulant against Onsager), kinetic Monte Carlo of vacancies (D = Gamma a^2/4); every run checks itself and writes a film/ folder that simfilm turns into a video. Use when the user asks "explicit vs implicit Euler for diffusion", "diffusion scheme going unstable", "fit D from this diffusion couple profile", "activation energy from D at three temperatures", "layer growth constant", "Allen-Cahn vs Cahn-Hilliard", "Ising model at Tc", "kinetic Monte Carlo random walk"; German "Diffusionsprofil auswerten", "Matano-Ebene", "Aktivierungsenergie aus Arrhenius", "Schichtwachstum", "explizit gegen implizit", "Stabilitätsgrenze", "Phasenfeld", "Ising-Modell", "Binder-Kumulante", "kinetisches Monte Carlo", "Leerstellendiffusion simulieren". NOT for atomistic MD (lammps-kit), electron diffraction (em-kit), building crystal structures (atoms-kit) or making the video (simfilm).
 ---
 
 # meso-kit — teaching solvers for materials simulation
@@ -56,9 +56,6 @@ Commands are shown as the alias `meso-kit`. In a shell without the alias, run
 numpy and scipy: `MESO_KIT_PYTHON`, else the venv that `{CMD} setup-venv` creates. Every command writes a run folder in `~/meso-kit/runs/<name>-N/`
 (env `MESO_KIT_RUNS`), prints its checks and exits 3 when a check fails. Each run
 folder holds `result.json`, `summary.json` and a `film/` folder (simfilm input).
-
-Not for electron diffraction (em-kit), building crystal structures (atoms-kit) or making the
-video itself (simfilm-kit).
 
 ## Commands
 
