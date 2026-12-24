@@ -89,7 +89,23 @@ def _numeric_columns(df):
 
 def pick_layer_columns(df, t_name=None, w_name=None):
     """(time column, width column) of a layer table, see meso_expr.choose_layer_columns."""
-    return mx.choose_layer_columns(list(df.columns), _numeric_columns(df), t_name, w_name)
+    return mx.choose_layer_columns(list(df.columns), _numeric_columns(df), t_name, w_name,
+                                   _text_cells(df))
+
+
+def _text_cells(df):
+    """{column name: (first cell that is text, its line in the file)} for the columns that
+    are not numbers. The line counts the header as line 1."""
+    found = {}
+    numeric = set(_numeric_columns(df))
+    for col in df.columns:
+        if col in numeric:
+            continue
+        for i, value in enumerate(df[col]):
+            if isinstance(value, str) and value.strip():
+                found[col] = (value.strip(), i + 2)
+                break
+    return found
 
 
 def pick_x_column(df, name=None):

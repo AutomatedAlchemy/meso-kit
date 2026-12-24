@@ -184,6 +184,28 @@ def test_layer_columns_unclear_stops_and_names_the_options(cols, message):
     assert "--t-col" in str(err.value) and str(list(cols)) in str(err.value)
 
 
+def test_layer_columns_ignore_powers_and_roots():
+    t, w = [2, 5, 12, 30], [8.7, 13.0, 21.2, 32.2]
+    both = _frame(time=t, width=w, **{"w^2": [76, 169, 449, 1037], "sqrt time": [1.4, 2.2, 3.5, 5.5]})
+    assert mf.pick_layer_columns(both) == ("time", "width")           # the plain columns win
+    for tn, wn in [("time", "w^2"), ("sqrt time", "width"), ("t^0.5", "width"), ("Zeit", "w\u00b2"),
+                   ("time", "width squared"), ("Wurzel Zeit", "Dicke"), ("time", "Dicke Quadrat")]:
+        with pytest.raises(ValueError, match="(holds a power or a root|cannot tell which column).*--t-col NAME --w-col NAME"):
+            mf.pick_layer_columns(_frame(**{tn: t, wn: w}))
+    assert mf.pick_layer_columns(_frame(**{"time": t, "w^2": w}), w_name="w^2") == ("time", "w^2")
+
+
+def test_layer_columns_name_the_text_in_a_column_with_a_fitting_name():
+    # a row of units under the header makes both columns text
+    df = _frame(time=["min", "4", "9", "16"], width=["um", "21", "29", "41"])
+    with pytest.raises(ValueError, match="column 'time' contains text \\('min' in line 2\\).*units"):
+        mf.pick_layer_columns(df)
+    with pytest.raises(ValueError, match="column 'time' contains text"):
+        mx.check_layer_table("time,width\nmin,um\n4,21\n9,29\n16,41\n", ",", {})
+    with pytest.raises(ValueError, match="column 'width' contains text \\('abc' in line 4\\)"):
+        mx.check_layer_table("time,width\n4,21\n9,29\n16,abc\n", ",", {})
+
+
 def test_layer_columns_unknown_option_name():
     with pytest.raises(ValueError, match="not found"):
         mf.pick_layer_columns(_frame(time=[1, 2, 3], w=[1, 2, 3]), t_name="zeit")

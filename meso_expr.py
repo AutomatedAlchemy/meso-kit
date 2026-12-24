@@ -482,11 +482,23 @@ def column_unit(name, words, unit_words):
     return units.pop() if len(units) == 1 else None
 
 
-def choose_layer_columns(cols, numeric, t_name=None, w_name=None):
+_TRANSFORMED = ("^", "**", "\u00b2", "\u221a", "sqrt", "squared", "wurzel", "quadrat")
+
+
+def is_transformed(name):
+    """True for a name such as w^2, sqrt time, t^0.5: a column made for a parabolic plot,
+    not the time or the width."""
+    low = str(name).lower()
+    return any(m in low for m in _TRANSFORMED)
+
+
+def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=None):
     """(time column, width column) of a layer table with the column names `cols`, of which
     `numeric` are numbers. A name given with --t-col or --w-col counts. Else the numeric
-    column whose name has a time word (or a width word) as a whole word. When that does not
-    decide, a TableError names the columns found and the options."""
+    column whose name has a time word (or a width word) as a whole word; a name that holds a
+    power or a root (w^2, sqrt time) does not count. When that does not decide, a TableError
+    names the columns found and the options. text_cells maps a column name to (first text
+    cell, line number) for the message about a column with fitting name that is not numeric."""
     for given in (t_name, w_name):
         if given and given not in cols:
             raise TableError(f"column {given!r} not found; columns: {list(cols)}")
@@ -498,10 +510,23 @@ def choose_layer_columns(cols, numeric, t_name=None, w_name=None):
         if given:
             return given
         hits = [c for c in pool if has_word(c, words)]
-        if len(hits) > 1:
-            raise TableError(f"{label}: several columns fit ({', '.join(map(repr, hits))}); "
+        plain = [c for c in hits if not is_transformed(c)]
+        if len(plain) > 1:
+            raise TableError(f"{label}: several columns fit ({', '.join(map(repr, plain))}); "
                              f"columns found: {list(cols)}. Choose one with {option} NAME")
-        return hits[0] if hits else None
+        if not plain and hits:
+            raise TableError(f"{label}: column {hits[0]!r} holds a power or a root, not the "
+                             f"measured value. Choose the columns with --t-col NAME --w-col NAME; "
+                             f"columns found: {list(cols)}")
+        if not plain:
+            for c in cols:
+                if c not in numeric and c not in (t_name, w_name) and has_word(c, words):
+                    cell, line = (text_cells or {}).get(c, (None, None))
+                    where = f" ({cell!r} in line {line})" if cell is not None else ""
+                    raise TableError(f"column {c!r} contains text{where}; the fit needs numbers "
+                                     f"only. Remove the row of units or other text and put the "
+                                     f"unit in the column name")
+        return plain[0] if plain else None
 
     t_col = choose(t_name, LAYER_T_WORDS, "time column", "--t-col")
     w_col = choose(w_name, LAYER_W_WORDS, "width column", "--w-col")
@@ -580,12 +605,28 @@ def check_layer_table(text, sep, params):
     """Before the run: the columns, units and times of a layer table given as CSV text (see
     read_table_text). Raises TableError as the worker would, so that main.py can stop with
     exit code 2 before a run folder exists."""
-    rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
+    rows, lines = [], []
+    for r in reader:
+        if r:
+            rows.append(r)
+            lines.append(reader.line_num)
     if not rows:
         return
     names = [c.strip() for c in rows[0]]
-    numeric = [names[j] for j in sorted(numeric_columns(rows[1:])) if j < len(names)]
-    t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"))
+    numeric_idx = numeric_columns(rows[1:])
+    numeric = [names[j] for j in sorted(numeric_idx) if j < len(names)]
+    text_cells = {}
+    for j, name in enumerate(names):
+        if j in numeric_idx:
+            continue
+        for r, line in zip(rows[1:], lines[1:]):
+            cell = r[j].strip() if j < len(r) else ""
+            if cell and cell.lower() not in _MISSING and not _cell_kind(cell):
+                text_cells[name] = (cell, line)
+                break
+    t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"),
+                                        text_cells)
     layer_units(params, t_col, w_col)
     j = names.index(t_col)
     times = []

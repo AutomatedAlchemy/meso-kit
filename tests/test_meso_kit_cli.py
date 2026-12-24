@@ -516,6 +516,24 @@ def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     assert "time = 'a'" in ok.stdout
 
 
+def test_layer_fit_does_not_take_columns_made_for_a_parabolic_plot(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("t^0.5,w^2\n1.4,76\n2.2,169\n3.5,449\n5.5,1037\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    out = proc.stdout + proc.stderr
+    assert "holds a power or a root" in out and "--t-col NAME --w-col NAME" in out
+
+
+def test_layer_fit_names_the_text_in_a_row_of_units(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,width\nmin,um\n2,8.7\n5,13.0\n12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    out = proc.stdout + proc.stderr
+    assert "column 'time' contains text ('min' in line 2)" in out and "remove the row of units".lower() in out.lower()
+
+
 @pytest.mark.parametrize("value", ["20", "0", "-0.1", "1.5", "nan"])
 def test_dx_cu_outside_zero_to_one_is_refused_before_a_run(env, tmp_path, value):
     data = tmp_path / "layer.csv"
