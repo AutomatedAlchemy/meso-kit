@@ -51,6 +51,25 @@ description: Small teaching solvers for a materials simulation lecture (diffusio
 
 # meso-kit — teaching solvers for materials simulation
 
+## What it cannot do
+
+The solvers are small and made for teaching. They do not replace a research code.
+
+- Diffusion runs in one dimension only, along a flat bar at constant temperature. There is no
+  2D or 3D diffusion, for example around a precipitate or into a sphere. FiPy can do that.
+  `diffusion fit` evaluates measured profiles along one direction only.
+- The phase field has two phases in a 2D periodic box, with a fixed model energy and model
+  units. There is no grain growth with many grains (MOOSE has a module for it) and there are no
+  dendrites.
+- No real alloys in the phase field and no phase diagrams. pycalphad calculates phase diagrams
+  from a thermodynamic database.
+- No sorption: the kit does not evaluate mass gain against time, for example the water uptake of
+  a polymer film.
+- The Ising model has a square lattice and no outer field. Kinetic Monte Carlo moves single
+  vacancies on a 2D square lattice; they do not interact.
+- `diffusion fit --method layer` gives a valid D only for a couple that reacts as A2B, AB and AB2. For
+  any other layer, such as an oxide, use only its growth constant k.
+
 Commands are shown as the alias `meso-kit`. In a shell without the alias, run
 `python3 main.py` from the kit's folder instead. The solvers run in an engine python with
 numpy and scipy: `MESO_KIT_PYTHON`, else the venv that `{CMD} setup-venv` creates. Every command writes a run folder in `~/meso-kit/runs/<name>-N/`
