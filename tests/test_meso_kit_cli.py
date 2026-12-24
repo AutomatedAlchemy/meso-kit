@@ -441,6 +441,25 @@ def test_layer_fit_warns_when_half_is_outside_the_interval(env, tmp_path):
         env, "diffusion", "fit", str(data), "--method", "layer", check=0).stdout
 
 
+def test_layer_fit_with_the_same_width_at_every_time_writes_no_nan(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,width\n4,2\n9,2\n16,2\n25,2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--json", check=0)
+
+    def no_constant(name):
+        raise AssertionError(f"{name} in the JSON output")
+
+    res = json.loads(proc.stdout[proc.stdout.index("{"):], parse_constant=no_constant)
+    run_dir = Path(res["run_dir"])
+    json.loads((run_dir / "result.json").read_text(), parse_constant=no_constant)
+    assert checks_by_name(res)["exponent"]["status"] == "warn"
+    text = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=0).stdout
+    assert "nan" not in text.lower()
+
+
 def test_layer_fit_with_two_times_gives_no_exponent(env, tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("scipy")

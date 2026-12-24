@@ -292,6 +292,16 @@ def test_layer_exponent_needs_three_different_times():
     assert fit["exponent"] is None and fit["k_m2_s"] > 0
 
 
+def test_layer_exponent_of_the_same_width_at_every_time_is_zero_and_finite():
+    import json
+    fit = mf.fit_layer([4.0, 9.0, 16.0, 25.0], [2e-6] * 4)
+    assert fit["exponent"] == pytest.approx(0.0, abs=1e-12)
+    assert fit["exponent_se"] == pytest.approx(0.0, abs=1e-12)
+    assert all(np.isfinite(fit["exponent_ci95"]))
+    assert fit["exponent_half_in_ci95"] is False and fit["exponent_warning"]
+    json.dumps(fit, allow_nan=False)                 # no NaN in result.json
+
+
 def test_layer_fit_k_and_d_unchanged_by_the_exponent():
     t = np.array([120.0, 300.0, 720.0, 1800.0, 4200.0])
     w = np.array([8.7e-6, 13.0e-6, 21.2e-6, 32.2e-6, 50.7e-6])    # 6 sqrt(t in min) um, scatter of 3 %

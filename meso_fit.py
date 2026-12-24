@@ -294,10 +294,16 @@ def layer_exponent(t, w):
     if len(np.unique(t)) < 3:
         out["exponent_note"] = "no exponent can be given: fewer than three different times"
         return out
-    res = stats.linregress(np.log(t), np.log(w))
-    half = float(stats.t.ppf(0.975, len(t) - 2)) * res.stderr
+    lt, lw = np.log(t), np.log(w)
+    res = stats.linregress(lt, lw)
+    se = float(res.stderr)
+    if not math.isfinite(se):
+        # the same width at every time: scipy gives nan; the scatter around the line is 0
+        resid = lw - (res.intercept + res.slope * lt)
+        se = math.sqrt(float(np.sum(resid ** 2)) / (len(t) - 2) / float(np.sum((lt - lt.mean()) ** 2)))
+    half = float(stats.t.ppf(0.975, len(t) - 2)) * se
     n = float(res.slope)
-    out.update(exponent=n, exponent_se=float(res.stderr), exponent_ci95=[n - half, n + half])
+    out.update(exponent=n, exponent_se=se, exponent_ci95=[n - half, n + half])
     # 1e-9 keeps rounding noise in exact data from counting as a difference from 0.5
     inside = abs(n - 0.5) <= max(half, 1e-9)
     out["exponent_half_in_ci95"] = bool(inside)
