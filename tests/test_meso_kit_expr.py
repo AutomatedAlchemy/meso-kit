@@ -149,6 +149,27 @@ def test_init_file_keeps_header_and_comment_lines_around_the_numbers(tmp_path):
     assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
 
 
+def test_text_cell_in_a_column_of_decimal_comma_numbers_is_named(tmp_path):
+    path = tmp_path / "nv.csv"
+    path.write_text("x [um];c\n0;1,5\n10;1,25\n20;<0,2\n30;0,1\n", encoding="utf-8")
+    with pytest.raises(mx.TableError, match=r"nv.csv: column 'c': '<0,2' \(line 4\) is text"):
+        mx.read_table_text(path)
+    # n.v. and n.d. mark a missing value: the column stays a number column with the decimal comma
+    path.write_text("x [um];c\n0;1,5\n10;n.v.\n20;N.D.\n30;0,1\n", encoding="utf-8")
+    text, sep, decimal = mx.read_table_text(path)
+    assert (sep, decimal) == (";", ",") and "10;n.v." in text and "0;1.5" in text
+
+
+def test_first_line_sep_of_an_excel_export_is_skipped(tmp_path):
+    path = tmp_path / "s.csv"
+    path.write_text("sep=;\nx [um];c\n0;1,5\n10;1,25\n", encoding="utf-8")
+    text, sep, decimal = mx.read_table_text(path)
+    assert (sep, decimal) == (";", ",") and text.splitlines() == ["x [um];c", "0;1.5", "10;1.25"]
+    path.write_text("sep=;\nx [um];c\n0;1,5\n10;abc\n20;1,25\n", encoding="utf-8")
+    with pytest.raises(mx.TableError, match=r"'abc' \(line 4\)"):         # the line of the file
+        mx.read_table_text(path)
+
+
 # ── tables with a decimal comma (German Excel) ──────────────────────────────
 
 POINT_ROWS = [["x [um]", "c"], ["0", "1.5"], ["10.25", "1.25e-3"], ["20", "-0.5"]]

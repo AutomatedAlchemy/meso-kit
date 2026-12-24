@@ -136,6 +136,19 @@ def test_german_csv_gives_the_same_table_as_points(tmp_path):
     pd.testing.assert_frame_equal(got, want, check_exact=True)
 
 
+def test_missing_value_marks_in_a_german_profile_are_dropped_not_fatal(tmp_path):
+    pytest.importorskip("pandas")
+    text = (KIT_DIR / "examples" / "profile_de.csv").read_text(encoding="utf-8-sig").splitlines()
+    parts = text[8].split(";")
+    text[8] = ";".join([parts[0], "n.v."])
+    path = tmp_path / "nv.csv"
+    path.write_text("sep=;\n" + "\n".join(text) + "\n", encoding="utf-8")
+    (_, df), = mf.read_tables(path).items()
+    x, c, _, x_col, c_col = mf._profile({"unit_x": "um"}, df)
+    assert (x_col, c_col, len(x)) == ("Position [\u00b5m]", "c [at.-%]", 20)
+    assert mf.fit_erf(x, c, 3600.0)["D_m2_s"] == pytest.approx(1.0e-12, rel=0.1)
+
+
 def test_shipped_german_example_fits(tmp_path):
     pytest.importorskip("pandas")
     (_, df), = mf.read_tables(KIT_DIR / "examples" / "profile_de.csv").items()

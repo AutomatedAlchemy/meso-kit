@@ -56,7 +56,8 @@ def read_tables(path, sheets=None):
     if sheets and list(sheets) not in (["all"],):
         raise ValueError("--sheet only applies to XLSX files")
     text, sep, _ = mx.read_table_text(path)
-    return {os.path.splitext(os.path.basename(path))[0]: pd.read_csv(io.StringIO(text), sep=sep)}
+    return {os.path.splitext(os.path.basename(path))[0]: pd.read_csv(io.StringIO(text), sep=sep,
+                                                                        na_values=mx.missing_marks())}
 
 
 def pick_column(df, name, after=None, hint=None):

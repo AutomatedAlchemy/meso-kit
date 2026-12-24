@@ -163,7 +163,12 @@ _THOUSANDS = re.compile(r"^[+-]?\d{1,3}(?:[.,\u00a0\u202f' ]\d{3})+(?:[.,]\d+)?$
 _ONE_GROUP = re.compile(r"^[+-]?\d{1,3}[.,]\d{3}$")
 _GROUP_LOOKALIKE = re.compile(r"^[+-]?[1-9]\d{0,2}[.,]\d{3}$")
 _WHOLE_3 = re.compile(r"^[+-]?\d{3}$")
-_MISSING = ("n.d.", "nd", "n/a", "na", "nan", "-", "--")
+_MISSING = ("n.d.", "n.v.", "nd", "n/a", "na", "nan", "-", "--")
+
+
+def missing_marks():
+    """The cell texts that stand for a missing value, in the spellings pandas needs."""
+    return sorted({m for mark in _MISSING for m in (mark, mark.upper(), mark.capitalize())})
 
 
 class TableError(ValueError):
@@ -233,6 +238,24 @@ def check_columns(rows, names=None, one_group=False):
     return ("," if "comma" in first else "."), set(cols)
 
 
+def check_text_in_number_columns(rows, names=None, lines=None):
+    """Raises a TableError for a column that is mostly numbers, with at least one decimal
+    comma among them, and has another text cell: the numbers could not be read, and the
+    message names the column and the first text cell. rows are the rows without the header,
+    lines their line numbers in the file (default: 2, 3, ...)."""
+    for j in range(max((len(r) for r in rows), default=0)):
+        cells = [(i, r[j].strip()) for i, r in enumerate(rows) if j < len(r)]
+        cells = [(i, c) for i, c in cells if c and c.lower() not in _MISSING]
+        kinds = [_cell_kind(c) for _, c in cells]
+        numbers = [k for k in kinds if k in ("comma", "point", "plain")]
+        if "comma" in numbers and len(numbers) * 2 >= len(cells) and None in kinds:
+            i, cell = next((i, c) for (i, c), k in zip(cells, kinds) if k is None)
+            col = f"column '{names[j]}'" if names and j < len(names) and names[j] else f"column {j + 1}"
+            raise TableError(f"{col}: '{cell}' (line {lines[i] if lines else i + 2}) is text, the other cells are "
+                             f"numbers. Replace it by a number or leave the cell empty "
+                             f"(n.d. and n.v. also mark a missing value)")
+
+
 def sep_name(sep):
     return {"\t": "tab", ",": "comma", ";": "semicolon", " ": "space"}.get(sep, repr(sep))
 
@@ -263,8 +286,17 @@ def read_table_text(path):
         raise TableError(f"{name} is not UTF-8 text; save it as 'CSV UTF-8'") from None
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
     sep = ";" if ";" in first else "\t" if "\t" in first else ","
+    forced = re.match(r"sep=(.)[ \t]*\r?\n", text)
+    if forced:                                    # a first line `sep=;` as some Excel exports write
+        text = text[forced.end():]
+        sep = forced.group(1)
     try:
-        rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
+        rows, lines = [], []
+        for r in reader:
+            if r:
+                rows.append(r)
+                lines.append(reader.line_num + (1 if forced else 0))
     except csv.Error as exc:
         raise TableError(f"{name} cannot be read as a table ({exc})") from None
     width = len(rows[0]) if rows else 0
@@ -274,6 +306,7 @@ def read_table_text(path):
             f"a decimal comma, the comma cannot also be the separator; save the table with "
             f"';' or a tab as separator")
     try:
+        check_text_in_number_columns(rows[1:], rows[0] if rows else None, lines[1:])
         decimal, numeric = check_columns(rows[1:], rows[0] if rows else None,
                                          one_group=sep != ",")
         if sep == "," and any(_cell_kind(c) == "comma" for j in numeric for c in

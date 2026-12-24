@@ -289,6 +289,16 @@ def test_init_file_with_a_line_that_is_not_numbers_is_refused_with_exit_2(env, t
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
+def test_text_cell_among_decimal_comma_numbers_is_named_and_stops_with_exit_2(env, tmp_path):
+    data = tmp_path / "lt.csv"
+    data.write_text("Position [um];c\n0;1,0\n10;<0,2\n20;0,5\n30;0,1\n", encoding="utf-8")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "erf", "--time", "1h", "--unit-x", "um",
+               check=2)
+    assert "column 'c': '<0,2' (line 3) is text" in proc.stderr
+    assert "decimal sign point" not in proc.stderr and "Traceback" not in proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
 def test_bad_column_gives_one_error_line(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "p.csv"

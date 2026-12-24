@@ -145,6 +145,11 @@ or comment line with a `;` changes nothing. Lines before the first row of number
 comments) are skipped, and so are empty lines and lines that start with `#`. Any other line after
 the first row (a quoted number, `n.v.`, `1'200`) is refused with exit 2 and its line number.
 
+A cell with `n.d.`, `n.v.`, `n/a`, `na`, `nan`, `-` or `--` counts as a missing value, and the
+point is left out of the fit. Any other text in a column of numbers with a decimal comma (`<0,2`)
+is refused with the column, the line and the cell. A first line `sep=;`, as some Excel exports
+write it, is read as the separator and not as data.
+
 In a table for `diffusion fit` a column is checked when every cell in it is a number. A column
 that has other text in it, such as sample names, is not checked. A column of sample numbers
 such as `1,5` or `1 200` is checked, also when the fit does not use it. A cell that is one
