@@ -374,3 +374,87 @@ def test_fit_erf_from_csv(env, tmp_path):
                    "--time", "2h")
     assert res["values"]["D_m2_s"] == pytest.approx(1e-12, rel=1e-3)
     assert (Path(res["run_dir"]) / "fit.png").is_file()
+
+
+# ── diffusion fit --method layer (synthetic tables) ─────────────────────────
+
+LAYER_TABLE = "thickness_um,time_min\n8.7,2\n13.0,5\n21.2,12\n32.2,30\n50.7,70\n"      # synthetic: 6 sqrt(t) um with scatter; width first
+
+
+def test_layer_fit_prints_columns_units_errors_and_exponent(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    data = tmp_path / "layer.csv"
+    data.write_text(LAYER_TABLE)
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--unit-t", "min",
+               "--dx-cu", "0.3", "--json", check=0)
+    res = json.loads(proc.stdout[proc.stdout.index("{"):])
+    v = res["values"]
+    assert (v["t_col"], v["w_col"], v["unit_t"], v["unit_w"]) == ("time_min", "thickness_um", "min", "um")
+    assert v["k_se_m2_s"] > 0 and v["D_se_m2_s"] == pytest.approx(v["k_se_m2_s"] / 7.2)
+    assert v["exponent_se"] > 0 and v["exponent_ci95"][0] < v["exponent"] < v["exponent_ci95"][1]
+    assert checks_by_name(res)["exponent"]["status"] == "pass"
+    text = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--unit-t", "min",
+               "--dx-cu", "0.3", check=0).stdout
+    assert "columns: time = 'time_min' in min (--unit-t), width = 'thickness_um' in um (default)" in text
+    assert " +- " in text and "exponent n of w ~ t^n" in text and "95 % interval" in text
+
+
+def test_layer_fit_warns_when_half_is_outside_the_interval(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    data = tmp_path / "layer.csv"                                  # w = 10 t^0.8 + small scatter
+    data.write_text("time,width\n" + "".join(f"{t},{10 * t ** 0.8 * f}\n" for t, f in
+                                             zip([1, 4, 16, 64, 256], [1.01, 0.99, 1.0, 1.01, 0.99])))
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--json", check=0)
+    res = json.loads(proc.stdout[proc.stdout.index("{"):])
+    assert checks_by_name(res)["exponent"]["status"] == "warn"
+    assert "does not grow with the square root of time" in res["values"]["exponent_warning"]
+    assert "warning: 0.5 is outside the 95 % interval" in cli(
+        env, "diffusion", "fit", str(data), "--method", "layer", check=0).stdout
+
+
+def test_layer_fit_with_two_times_gives_no_exponent(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,width\n60,10\n60,11\n120,15\n120,14\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=0)
+    assert "exponent: no exponent can be given: fewer than three different times" in proc.stdout
+    assert "R2 = " in proc.stdout
+
+
+def test_layer_fit_unit_in_the_column_name_contradicting_the_default_stops(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("Zeit_min,Dicke (um)\n2,8.7\n5,13.0\n12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    assert "is in min, but --unit-t is s (the default)" in proc.stdout + proc.stderr
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--unit-t", "min", check=0)
+    assert "'Zeit_min' in min (--unit-t)" in ok.stdout
+
+
+def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("a,b\n2,8.7\n5,13.0\n12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    out = proc.stdout + proc.stderr
+    assert "columns found: ['a', 'b']" in out and "--t-col NAME --w-col NAME" in out
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", "a", "--w-col", "b",
+             check=0)
+    assert "time = 'a'" in ok.stdout
+
+
+@pytest.mark.parametrize("value", ["20", "0", "-0.1", "1.5", "nan"])
+def test_dx_cu_outside_zero_to_one_is_refused_before_a_run(env, tmp_path, value):
+    data = tmp_path / "layer.csv"
+    data.write_text(LAYER_TABLE)
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--unit-t", "min",
+               "--dx-cu", value)
+    assert proc.returncode != 0
+    assert "outside 0 to 1" in proc.stdout + proc.stderr and "not percent" in proc.stdout + proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())

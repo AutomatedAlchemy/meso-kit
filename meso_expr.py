@@ -431,3 +431,127 @@ def parse_pair(text):
         if p not in ATOMIC_MASS:
             raise ValueError(f"unknown element {p!r} (known: {', '.join(sorted(ATOMIC_MASS))})")
     return parts[0], parts[1]
+
+
+# ── columns of a layer table and of a profile ───────────────────────────────
+
+# Names that count as a column of its kind. A name is cut into words (at every sign that is
+# not a letter and between a small and a capital letter), so "Zeit_min" is zeit + min and
+# "thickness" is not time although it contains a t.
+LAYER_T_WORDS = ("time", "t", "zeit", "duration", "dauer")
+LAYER_W_WORDS = ("width", "w", "thickness", "layer", "dicke", "breite", "schichtdicke")
+PROFILE_X_WORDS = ("pos", "position", "x", "distance", "depth", "ort", "abstand")
+TIME_UNIT_WORDS = {"s": "s", "sec": "s", "second": "s", "seconds": "s", "sek": "s",
+                   "min": "min", "mins": "min", "minute": "min", "minutes": "min", "minuten": "min",
+                   "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h", "std": "h",
+                   "stunde": "h", "stunden": "h", "d": "d", "day": "d", "days": "d", "tag": "d",
+                   "tage": "d"}
+LENGTH_UNIT_WORDS = {"m": "m", "mm": "mm", "um": "um", "\u00b5m": "um", "\u03bcm": "um",
+                     "micron": "um", "microns": "um", "micrometer": "um", "mikrometer": "um",
+                     "nm": "nm"}
+
+
+def name_words(name):
+    """The lower-case words of a column name: letters only, split at other signs and at a
+    small letter followed by a capital."""
+    text = re.sub(r"([a-z\u00e4\u00f6\u00fc\u00df])([A-Z\u00c4\u00d6\u00dc])", r"\1 \2", str(name))
+    return [w.lower() for w in re.findall(r"[^\W\d_]+", text)]
+
+
+def has_word(name, words):
+    return any(w in words for w in name_words(name))
+
+
+def column_unit(name, words, unit_words):
+    """The unit that a column name carries ("Zeit_min" -> "min", "Dicke (um)" -> "um"), or
+    None when it carries none or more than one. The first word of `words` is left out."""
+    found = name_words(name)
+    for i, w in enumerate(found):
+        if w in words:
+            del found[i]
+            break
+    units = {unit_words[w] for w in found if w in unit_words}
+    return units.pop() if len(units) == 1 else None
+
+
+def choose_layer_columns(cols, numeric, t_name=None, w_name=None):
+    """(time column, width column) of a layer table with the column names `cols`, of which
+    `numeric` are numbers. A name given with --t-col or --w-col counts. Else the numeric
+    column whose name has a time word (or a width word) as a whole word. When that does not
+    decide, a TableError names the columns found and the options."""
+    for given in (t_name, w_name):
+        if given and given not in cols:
+            raise TableError(f"column {given!r} not found; columns: {list(cols)}")
+    if t_name and t_name == w_name:
+        raise TableError(f"--t-col and --w-col name the same column {t_name!r}")
+    pool = [c for c in numeric if c not in (t_name, w_name)]
+
+    def choose(given, words, label, option):
+        if given:
+            return given
+        hits = [c for c in pool if has_word(c, words)]
+        if len(hits) > 1:
+            raise TableError(f"{label}: several columns fit ({', '.join(map(repr, hits))}); "
+                             f"columns found: {list(cols)}. Choose one with {option} NAME")
+        return hits[0] if hits else None
+
+    t_col = choose(t_name, LAYER_T_WORDS, "time column", "--t-col")
+    w_col = choose(w_name, LAYER_W_WORDS, "width column", "--w-col")
+    if t_col is not None and t_col == w_col:
+        raise TableError(f"column {t_col!r} fits both time and width; columns found: {list(cols)}. "
+                         f"Choose them with --t-col NAME --w-col NAME")
+    if t_col is None or w_col is None:
+        what = "time or width" if t_col is None and w_col is None else ("time" if t_col is None else "width")
+        raise TableError(
+            f"cannot tell which column is the {what}; columns found: {list(cols)}. Choose them "
+            f"with --t-col NAME --w-col NAME (names that count as time: {', '.join(LAYER_T_WORDS)}; "
+            f"as width: {', '.join(LAYER_W_WORDS)})")
+    return t_col, w_col
+
+
+def choose_x_column(cols, numeric, name=None):
+    """The position column of a profile: the one given, else the numeric column whose name
+    has a position word as a whole word, else None (the caller takes the first numeric
+    column). Several fitting names: TableError with the option --x-col."""
+    if name:
+        if name not in cols:
+            raise TableError(f"column {name!r} not found; columns: {list(cols)}")
+        return name
+    hits = [c for c in numeric if has_word(c, PROFILE_X_WORDS)]
+    if len(hits) > 1:
+        raise TableError(f"position column: several columns fit ({', '.join(map(repr, hits))}); "
+                         f"columns found: {list(cols)}. Choose one with --x-col NAME")
+    return hits[0] if hits else None
+
+
+def layer_unit(params, key, col, words, unit_words, default, option):
+    """(unit, "option" or "default") of the time or width column of a layer table. Stops
+    with a TableError when the column name carries another unit."""
+    unit = params.get(key) or default
+    source = "option" if params.get(key) else "default"
+    claimed = column_unit(col, words, unit_words)
+    if claimed and claimed != {"\u00b5m": "um", "\u03bcm": "um"}.get(unit, unit):
+        origin = f"--{option} is {unit}" + (" (the default)" if source == "default" else "")
+        raise TableError(f"column {col!r} is in {claimed}, but {origin}. Give --{option} {claimed} "
+                         f"or correct the column name")
+    return unit, source
+
+
+def layer_units(params, t_col, w_col):
+    """((unit, source) of the time column, (unit, source) of the width column); the default
+    units are s and um."""
+    return (layer_unit(params, "unit_t", t_col, LAYER_T_WORDS, TIME_UNIT_WORDS, "s", "unit-t"),
+            layer_unit(params, "unit_w", w_col, LAYER_W_WORDS, LENGTH_UNIT_WORDS, "um", "unit-w"))
+
+
+def check_layer_table(text, sep, params):
+    """Before the run: the columns and units of a layer table given as CSV text (see
+    read_table_text). Raises TableError as the worker would, so that main.py can stop with
+    exit code 2 before a run folder exists."""
+    rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
+    if not rows:
+        return
+    names = [c.strip() for c in rows[0]]
+    numeric = [names[j] for j in sorted(numeric_columns(rows[1:])) if j < len(names)]
+    t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"))
+    layer_units(params, t_col, w_col)

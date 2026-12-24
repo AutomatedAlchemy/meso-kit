@@ -24,6 +24,7 @@ def _main():
 
 _main()
 mf = importlib.import_module("meso_kit.meso_fit")
+mx = importlib.import_module("meso_kit.meso_expr")
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
@@ -65,13 +66,13 @@ def test_wt_to_at_hand_value():
 
 
 def test_layer_growth_through_origin():
-    t = np.array([540.0, 960.0, 2160.0, 3840.0])       # 9, 16, 36, 64 min
+    t = np.array([120.0, 300.0, 720.0, 1800.0, 4200.0])       # 2, 5, 12, 30, 70 min
     k = 2.5e-15
     w = np.sqrt(k * t)
-    fit = mf.fit_layer(t, w, dx_cu=0.1)
+    fit = mf.fit_layer(t, w, dx_cu=0.3)
     assert fit["k_m2_s"] == pytest.approx(k, rel=1e-12)
     assert fit["r2"] == pytest.approx(1.0)
-    assert fit["D_m2_s"] == pytest.approx(k / 2.4, rel=1e-12)   # w^2/(24 dx_Cu t)
+    assert fit["D_m2_s"] == pytest.approx(k / 7.2, rel=1e-12)   # w^2/(24 dx_Cu t)
 
 
 def test_arrhenius_recovers_q_and_d0():
@@ -141,3 +142,141 @@ def test_shipped_german_example_fits(tmp_path):
     x, c, _, x_col, c_col = mf._profile({"unit_x": "um"}, df)
     assert (x_col, c_col, len(x)) == ("Position [µm]", "c [at.-%]", 21)
     assert mf.fit_erf(x, c, 3600.0)["D_m2_s"] == pytest.approx(1.0e-12, rel=0.05)
+
+
+# ── layer growth: columns, units, exponent ─────────────────────────────────
+# Synthetic numbers: w in um = 6 sqrt(t in min) with a scatter of up to 3 %, times 2, 5, 12, 30, 70 min.
+
+def _frame(**cols):
+    pd = pytest.importorskip("pandas")
+    return pd.DataFrame(cols)
+
+
+def test_layer_columns_by_whole_words_not_by_the_letter_t():
+    t, w = [2, 5, 12, 30, 70], [8.7, 13.0, 21.2, 32.2, 50.7]
+    swapped = _frame(thickness=w, time=t)               # "thickness" contains a t
+    assert mf.pick_layer_columns(swapped) == ("time", "thickness")
+    for tn, wn in [("Zeit_min", "Dicke (um)"), ("t [min]", "w [um]"), ("Time/min", "Layer thickness"),
+                   ("Dauer", "Schichtdicke_um"), ("anneal_time", "LayerWidth"), ("T", "Breite")]:
+        assert mf.pick_layer_columns(_frame(**{wn: w, tn: t})) == (tn, wn)
+
+
+def test_layer_columns_option_overrides_and_the_other_one_is_found():
+    df = _frame(a=[1, 2, 3], b=[4, 5, 6], c=[7, 8, 9])
+    assert mf.pick_layer_columns(df, "c", "a") == ("c", "a")
+    df = _frame(sample=["x", "y", "z"], m=[1, 2, 3], thickness=[4, 5, 6])
+    assert mf.pick_layer_columns(df, "m") == ("m", "thickness")
+    df = _frame(layer_um=[4, 5, 6], run=[1, 2, 3])          # one name known: the other is not guessed
+    with pytest.raises(ValueError, match="cannot tell which column is the time"):
+        mf.pick_layer_columns(df)
+    assert mf.pick_layer_columns(df, "run") == ("run", "layer_um")
+
+
+@pytest.mark.parametrize("cols, message", [
+    ({"a": [1, 2, 3], "b": [4, 5, 6]}, "cannot tell which column is the time or width"),
+    ({"time": [1, 2, 3], "time_min": [1, 2, 3], "w": [4, 5, 6]}, "several columns fit"),
+    ({"x": [1, 2, 3], "thickness": [7, 8, 9]}, "cannot tell which column is the time"),
+    ({"layer time": [1, 2, 3], "x": [4, 5, 6]}, "fits both"),
+])
+def test_layer_columns_unclear_stops_and_names_the_options(cols, message):
+    with pytest.raises(ValueError, match=message) as err:
+        mf.pick_layer_columns(_frame(**cols))
+    assert "--t-col" in str(err.value) and str(list(cols)) in str(err.value)
+
+
+def test_layer_columns_unknown_option_name():
+    with pytest.raises(ValueError, match="not found"):
+        mf.pick_layer_columns(_frame(time=[1, 2, 3], w=[1, 2, 3]), t_name="zeit")
+
+
+def test_profile_position_column_by_whole_word():
+    df = _frame(composition=[1, 2, 3], position=[4, 5, 6])      # "composition" contains "pos"
+    assert mf.pick_x_column(df) == "position"
+    df = _frame(first=[1, 2, 3], c=[4, 5, 6])
+    assert mf.pick_x_column(df) == "first"                    # no name fits: first numeric column
+    with pytest.raises(ValueError, match="--x-col"):
+        mf.pick_x_column(_frame(x=[1, 2, 3], position=[4, 5, 6]))
+
+
+def test_column_units_from_names():
+    assert mx.column_unit("Zeit_min", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "min"
+    assert mx.column_unit("time in h", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "h"
+    assert mx.column_unit("Dicke (um)", mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) == "um"
+    assert mx.column_unit("Dicke [\u00b5m]", mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) == "um"
+    assert mx.column_unit("thickness", mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) is None
+
+
+def test_layer_unit_contradiction_stops():
+    params = {}
+    with pytest.raises(ValueError, match="is in min, but --unit-t is s \\(the default\\)"):
+        mx.layer_unit(params, "unit_t", "Zeit_min", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS, "s", "unit-t")
+    with pytest.raises(ValueError, match="but --unit-t is h\\."):
+        mx.layer_unit({"unit_t": "h"}, "unit_t", "Zeit_min", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS,
+                      "s", "unit-t")
+    assert mx.layer_unit({"unit_t": "min"}, "unit_t", "Zeit_min", mx.LAYER_T_WORDS,
+                         mx.TIME_UNIT_WORDS, "s", "unit-t") == ("min", "option")
+    assert mx.layer_unit({"unit_w": "\u00b5m"}, "unit_w", "Dicke_um", mx.LAYER_W_WORDS,
+                         mx.LENGTH_UNIT_WORDS, "um", "unit-w") == ("\u00b5m", "option")
+    assert mx.layer_unit({}, "unit_w", "Dicke", mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS,
+                         "um", "unit-w") == ("um", "default")
+
+
+def test_layer_exponent_of_exact_laws():
+    t = np.array([60.0, 240.0, 900.0, 3600.0, 14400.0])
+    root = mf.layer_exponent(t, np.sqrt(2e-15 * t))
+    assert root["exponent"] == pytest.approx(0.5, abs=1e-12)
+    assert root["exponent_half_in_ci95"] is True and root["exponent_warning"] is None
+    other = mf.layer_exponent(t, 1e-8 * t ** 0.7)
+    assert other["exponent"] == pytest.approx(0.7, abs=1e-12)
+    assert other["exponent_half_in_ci95"] is False and other["exponent_warning"]
+
+
+def test_layer_exponent_interval_hand_case():
+    """ln w = 0.5 ln t plus an offset of 0.1 at the middle time only: the slope stays 0.5, and the
+    error and the interval follow the formulas of a straight-line fit with one degree of freedom."""
+    lt = np.log([1.0, 10.0, 100.0])
+    lw = 0.5 * lt + np.array([0.0, 0.1, 0.0])
+    fit = mf.layer_exponent(np.exp(lt), np.exp(lw))
+    # x = 0, L, 2L with L = ln 10: slope = 0.5 (the middle offset does not tilt the line),
+    # SSR = 0.1^2 * 2/3, se = sqrt(SSR / (n - 2) / Sxx), Sxx = 2 L^2.
+    L = float(np.log(10.0))
+    se = float(np.sqrt(0.01 * 2 / 3 / 1 / (2 * L * L)))
+    assert fit["exponent"] == pytest.approx(0.5, abs=1e-12)
+    assert fit["exponent_se"] == pytest.approx(se, rel=1e-9)
+    half = 12.7062047 * se                                  # t quantile 0.975, 1 degree of freedom
+    assert fit["exponent_ci95"][1] - 0.5 == pytest.approx(half, rel=1e-6)
+
+
+def test_layer_exponent_needs_three_different_times():
+    two = mf.layer_exponent([60.0, 60.0, 120.0, 120.0], [1e-5, 1.1e-5, 1.4e-5, 1.5e-5])
+    assert two["exponent"] is None and "fewer than three different times" in two["exponent_note"]
+    fit = mf.fit_layer([60.0, 120.0], [1e-5, 1.4e-5], dx_cu=0.3)
+    assert fit["exponent"] is None and fit["k_m2_s"] > 0
+
+
+def test_layer_fit_k_and_d_unchanged_by_the_exponent():
+    t = np.array([120.0, 300.0, 720.0, 1800.0, 4200.0])
+    w = np.array([8.7e-6, 13.0e-6, 21.2e-6, 32.2e-6, 50.7e-6])    # 6 sqrt(t in min) um, scatter of 3 %
+    fit = mf.fit_layer(t, w, dx_cu=0.3)
+    k = float(np.sum(w ** 2 * t) / np.sum(t * t))
+    assert fit["k_m2_s"] == pytest.approx(k, rel=1e-14)
+    assert fit["D_m2_s"] == pytest.approx(k / 7.2, rel=1e-14)
+    assert fit["D_se_m2_s"] == pytest.approx(fit["k_se_m2_s"] / 7.2, rel=1e-14)
+
+
+def test_run_layer_from_csv_with_units_in_the_names(tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("matplotlib")
+    path = tmp_path / "layer.csv"                           # synthetic table
+    path.write_text("Dicke (um),Zeit_min\n8.7,2\n13.0,5\n21.2,12\n32.2,30\n50.7,70\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    values, checks, _ = mf.run({"method": "layer", "unit_t": "min", "dx_cu": 0.3}, str(path), str(out))
+    assert (values["t_col"], values["w_col"]) == ("Zeit_min", "Dicke (um)")
+    assert (values["unit_t"], values["unit_t_source"], values["unit_w_source"]) == ("min", "option", "default")
+    t = np.array([2, 5, 12, 30, 70]) * 60.0
+    w = np.array([8.7, 13.0, 21.2, 32.2, 50.7]) * 1e-6
+    assert values["k_m2_s"] == pytest.approx(float(np.sum(w ** 2 * t) / np.sum(t * t)), rel=1e-12)
+    assert {c["name"] for c in checks} == {"fit_r2", "exponent"}
+    with pytest.raises(ValueError, match="is in min, but --unit-t is s"):
+        mf.run({"method": "layer"}, str(path), str(out))

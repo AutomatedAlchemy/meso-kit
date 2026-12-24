@@ -366,6 +366,31 @@ def format_diffusion(result):
     return line
 
 
+def _pm(value, se):
+    return _g(value) + (f" +- {_g(se, '.2g')}" if se is not None else "")
+
+
+def format_layer(v):
+    """The layer fit: k and D with their errors, the columns and units used, the exponent."""
+    lines = [f"layer growth: k = {_pm(v.get('k_m2_s'), v.get('k_se_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}"
+             + (f", D = {_pm(v['D_m2_s'], v.get('D_se_m2_s'))} m2/s" if v.get("D_m2_s") else "")]
+    if v.get("t_col") is not None:
+        src = {"option": "--unit-t", "default": "default"}
+        srw = {"option": "--unit-w", "default": "default"}
+        lines.append(f"columns: time = '{v['t_col']}' in {v.get('unit_t')} ({src.get(v.get('unit_t_source'))}), "
+                     f"width = '{v['w_col']}' in {v.get('unit_w')} ({srw.get(v.get('unit_w_source'))})")
+    if v.get("exponent") is None:
+        lines.append(f"exponent: {v.get('exponent_note') or 'not computed'}")
+    else:
+        lo, hi = v["exponent_ci95"]
+        lines.append(f"exponent n of w ~ t^n (log-log fit, {v['exponent_n']} points): "
+                     f"{_g(v['exponent'], '.3f')} +- {_g(v['exponent_se'], '.2f')}, 95 % interval "
+                     f"{_g(lo, '.2f')} to {_g(hi, '.2f')} (the square-root law has n = 0.5)")
+    if v.get("exponent_warning"):
+        lines.append(f"warning: 0.5 is outside the 95 % interval: {v['exponent_warning']}")
+    return "\n".join(lines)
+
+
 def format_fit(result):
     v = result.get("values", {})
     method = result.get("params", {}).get("method")
@@ -381,8 +406,7 @@ def format_fit(result):
                          f"D0 = {_g(arr['D0_m2_s'])} m2/s")
         return "\n".join(lines)
     if method == "layer":
-        return (f"layer growth: k = {_g(v.get('k_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}"
-                + (f", D = {_g(v['D_m2_s'])} m2/s" if v.get("D_m2_s") else ""))
+        return format_layer(v)
     return (f"Arrhenius: Q = {_g(v.get('Q_kJ_mol'), '.1f')} +- {_g(v.get('Q_se_kJ_mol'), '.2g')} kJ/mol, "
             f"D0 = {_g(v.get('D0_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}")
 
@@ -513,11 +537,18 @@ def cmd_fit(args):
         raise UsageError(f"{args.data}: cannot be read ({exc.strerror})") from None
     if not mx.is_excel_file(data):
         try:
-            _, sep, decimal = mx.read_table_text(data)
+            text, sep, decimal = mx.read_table_text(data)
         except mx.TableError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         print(mx.table_format_line(data.name, sep, decimal), file=sys.stderr)
+        if args.method == "layer":
+            try:
+                mx.check_layer_table(text, sep, {"t_col": args.t_col, "w_col": args.w_col,
+                                                 "unit_t": args.unit_t, "unit_w": args.unit_w})
+            except mx.TableError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
     try:
         times = [mx.parse_time(t) for t in (args.time or [])]
         temps = [mx.parse_temperature(t) for t in (args.temperature or [])]
@@ -529,7 +560,10 @@ def cmd_fit(args):
         raise UsageError(f"--method {args.method} needs --time (the anneal time, e.g. 201h)")
     if args.method == "erf" and len(times) != 1:
         raise UsageError("--method erf takes one --time")
-    if args.unit_x not in mx.LENGTH_UNITS or args.unit_w not in mx.LENGTH_UNITS:
+    if args.dx_cu is not None and not (math.isfinite(args.dx_cu) and 0 < args.dx_cu <= 1):
+        raise UsageError(f"--dx-cu {args.dx_cu:g} is outside 0 to 1. It is a fraction (the mole-fraction "
+                         f"difference), not percent: write 0.2 for 20 %")
+    if args.unit_x not in mx.LENGTH_UNITS or (args.unit_w or "um") not in mx.LENGTH_UNITS:
         raise UsageError(f"length units: {', '.join(mx.LENGTH_UNITS)}")
     if not 0 <= args.smooth < 0.5:
         raise UsageError("--smooth is a fraction of the points, 0 to 0.5")
@@ -846,11 +880,15 @@ def build_parser():
                    help="Savitzky-Golay window as a fraction of the points (default 0.05)")
     p.add_argument("--avg-range", type=float, nargs=2, metavar=("LO", "HI"),
                    help="c range (units of the c column) for the mean D (default 10-90 %% of the step)")
-    p.add_argument("--dx-cu", type=float, help="layer: mole-fraction difference dx_Cu in D = w^2 / (24 dx_Cu t)")
-    p.add_argument("--t-col", help="layer: time column")
-    p.add_argument("--w-col", help="layer: layer thickness column")
-    p.add_argument("--unit-t", default="s", choices=("s", "min", "h", "d"), help="layer: time unit")
-    p.add_argument("--unit-w", default="um", help="layer: thickness unit (default um)")
+    p.add_argument("--dx-cu", type=float, help="layer: mole-fraction difference dx_Cu in D = w^2 / (24 dx_Cu t), "
+                   "a fraction from 0 to 1 (0.2, not 20)")
+    p.add_argument("--t-col", help="layer: time column (default: the column named time, t, zeit, ...)")
+    p.add_argument("--w-col", help="layer: layer thickness column (default: the column named width, thickness, "
+                   "w, layer, dicke, breite, ...)")
+    p.add_argument("--unit-t", choices=("s", "min", "h", "d"),
+                   help="layer: unit of the time column (default s, SECONDS: a table in minutes without "
+                        "--unit-t gives a k 60 times too large)")
+    p.add_argument("--unit-w", help="layer: unit of the thickness column: m, mm, um, nm (default um)")
     p.add_argument("--T-col", help="arrhenius: temperature column")
     p.add_argument("--D-col", help="arrhenius: D column (m^2/s)")
     p.add_argument("--unit-T", default="K", choices=("K", "C"), help="arrhenius: temperature unit")

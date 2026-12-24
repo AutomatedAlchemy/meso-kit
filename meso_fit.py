@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import re
 
 import numpy as np
 from scipy import optimize, stats
@@ -72,9 +73,30 @@ def pick_column(df, name, after=None, hint=None):
                 return col
     start = cols.index(after) + 1 if after in cols else 0
     for col in cols[start:]:
-        if np.issubdtype(df[col].dtype, np.number) and df[col].notna().sum() > 2:
+        if _is_number_column(df[col]) and df[col].notna().sum() > 2:
             return col
     raise ValueError(f"no numeric column found; columns: {cols}")
+
+
+def _is_number_column(series):
+    from pandas.api import types
+    return types.is_numeric_dtype(series.dtype) and not types.is_bool_dtype(series.dtype)
+
+
+def _numeric_columns(df):
+    return [c for c in df.columns if _is_number_column(df[c]) and df[c].notna().any()]
+
+
+def pick_layer_columns(df, t_name=None, w_name=None):
+    """(time column, width column) of a layer table, see meso_expr.choose_layer_columns."""
+    return mx.choose_layer_columns(list(df.columns), _numeric_columns(df), t_name, w_name)
+
+
+def pick_x_column(df, name=None):
+    """The position column of a profile: the one given, else the one whose name has a
+    position word as a whole word, else the first numeric column."""
+    found = mx.choose_x_column(list(df.columns), _numeric_columns(df), name)
+    return found if found is not None else pick_column(df, None)
 
 
 def xy(df, x_col, y_col):
@@ -234,7 +256,9 @@ def matano_mean(result, avg_range=None, n=9):
 # ── layer growth and Arrhenius ──────────────────────────────────────────────
 
 def fit_layer(t, w, dx_cu=None):
-    """w^2 = k t through the origin. Returns k (m^2/s), R^2 (centred) and D = k/(24 dx_Cu)."""
+    """w^2 = k t through the origin, unweighted. Returns k (m^2/s) with its standard error, R^2
+    (centred), the exponent of w against t (layer_exponent) and D = k/(24 dx_Cu). The 24 holds
+    for an A2B/AB/AB2 couple with a linear gradient and no starting layer; dx_Cu is a fraction."""
     t = np.asarray(t, float)
     w2 = np.asarray(w, float) ** 2
     k = float(np.sum(w2 * t) / np.sum(t * t))
@@ -244,9 +268,41 @@ def fit_layer(t, w, dx_cu=None):
     n = len(t)
     k_se = math.sqrt(float(np.sum(resid ** 2)) / max(n - 1, 1) / float(np.sum(t * t))) if n > 1 else None
     out = {"k_m2_s": k, "k_se_m2_s": k_se, "r2": r2, "n": n}
+    out.update(layer_exponent(t, w))
     if dx_cu:
         out["D_m2_s"] = k / (24.0 * dx_cu)
         out["D_se_m2_s"] = None if k_se is None else k_se / (24.0 * dx_cu)
+    return out
+
+
+EXPONENT_WARNING = ("the width does not grow with the square root of time within the scatter of "
+                    "the data, so k = w^2/t changes with the times used and D from it is doubtful")
+
+
+def layer_exponent(t, w):
+    """Exponent n of w = a t^n from a straight line through ln w against ln t, with its
+    standard error and the 95 % interval (t distribution, n_points - 2 degrees of freedom).
+    Needs three different times; else the exponent is None and `exponent_note` says why.
+    `exponent_half_in_ci95` is False when 0.5 lies outside the interval; `exponent_warning`
+    then holds the sentence that says what that means."""
+    t = np.asarray(t, float)
+    w = np.asarray(w, float)
+    ok = np.isfinite(t) & np.isfinite(w) & (t > 0) & (w > 0)
+    t, w = t[ok], w[ok]
+    out = {"exponent": None, "exponent_se": None, "exponent_ci95": None, "exponent_n": int(len(t)),
+           "exponent_half_in_ci95": None, "exponent_warning": None, "exponent_note": None}
+    if len(np.unique(t)) < 3:
+        out["exponent_note"] = "no exponent can be given: fewer than three different times"
+        return out
+    res = stats.linregress(np.log(t), np.log(w))
+    half = float(stats.t.ppf(0.975, len(t) - 2)) * res.stderr
+    n = float(res.slope)
+    out.update(exponent=n, exponent_se=float(res.stderr), exponent_ci95=[n - half, n + half])
+    # 1e-9 keeps rounding noise in exact data from counting as a difference from 0.5
+    inside = abs(n - 0.5) <= max(half, 1e-9)
+    out["exponent_half_in_ci95"] = bool(inside)
+    if not inside:
+        out["exponent_warning"] = EXPONENT_WARNING
     return out
 
 
@@ -340,7 +396,7 @@ def run(params, data_path, outdir="."):
 
 
 def _profile(params, df):
-    x_col = pick_column(df, params.get("x_col"), hint="pos")
+    x_col = pick_x_column(df, params.get("x_col"))
     c_col = pick_column(df, params.get("c_col"), after=x_col)
     x, c_raw = xy(df, x_col, c_col)
     x = x * mx.LENGTH_UNITS[params.get("unit_x") or "m"]
@@ -467,14 +523,23 @@ def _run_matano(params, data_path, outdir):
 def _run_layer(params, data_path, outdir):
     tables = read_tables(data_path, params.get("sheet"))
     name, df = next(iter(tables.items()))
-    t_col = pick_column(df, params.get("t_col"), hint="t")
-    w_col = pick_column(df, params.get("w_col"), after=t_col)
+    t_col, w_col = pick_layer_columns(df, params.get("t_col"), params.get("w_col"))
+    (unit_t, src_t), (unit_w, src_w) = mx.layer_units(params, t_col, w_col)
     t, w = xy(df, t_col, w_col)
-    t = t * mx.parse_time("1" + (params.get("unit_t") or "s"))
-    w = w * mx.LENGTH_UNITS[params.get("unit_w") or "um"]
+    t = t * mx.parse_time("1" + unit_t)
+    w = w * mx.LENGTH_UNITS[unit_w]
     fit = fit_layer(t, w, params.get("dx_cu"))
-    values = dict(fit, sheet=name, t_col=t_col, w_col=w_col)
-    checks = [mc.spec("fit_r2", fit["r2"], warn_lo=0.95, note="R^2 of w^2 = k t (centred)")]
+    values = dict(fit, sheet=name, t_col=t_col, w_col=w_col, unit_t=unit_t, unit_t_source=src_t,
+                  unit_w=unit_w, unit_w_source=src_w)
+    checks = [mc.spec("fit_r2", fit["r2"], warn_lo=0.95,
+                      note="R^2 of the line w^2 = k t (centred); it shows the scatter around the "
+                           "line, see the exponent for the square-root law")]
+    if fit["exponent"] is None:
+        checks.append(mc.spec("exponent", None, note=fit["exponent_note"]))
+    else:
+        half = max(fit["exponent_ci95"][1] - fit["exponent"], 1e-9)
+        checks.append(mc.spec("exponent", fit["exponent"], warn_lo=0.5 - half, warn_hi=0.5 + half,
+                              note="warns when 0.5 is outside the 95 % interval"))
     if not params.get("dx_cu"):
         checks.append(mc.spec("D_from_layer", None, note="give --dx-cu for D = w^2/(24 dx_Cu t)"))
     mc.write_csv(os.path.join(outdir, "layer_table.csv"), ["t_s", "w_m", "w2_m2", "w2_fit_m2"],

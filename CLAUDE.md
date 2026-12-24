@@ -118,6 +118,11 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   be read without guessing (`TableError`). `check_columns` looks only at columns in which every
   cell is a number. `--init` takes separator and decimal sign from its lines of numbers only.
   XLSX numbers are read by pandas as they are.
+- `diffusion fit --method layer`: time and width columns are found by whole words in the name
+  (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and
+  `--unit-w`, default s and um); an unclear table stops with exit 2 before a run folder exists.
+  `fit_layer` also gives the log-log exponent with its 95 % interval (t distribution); the
+  `exponent` check warns when 0.5 is outside it. `--dx-cu` must be in (0, 1].
 - Out of scope: potts, ferro, sorption, Kirkendall/Darken, nanoindentation, remote hosts.
 
 ## Tests
