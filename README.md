@@ -133,6 +133,58 @@ group alone (`1.234`) is a decimal number, except in the case of whole numbers a
 `--init` file that is not UTF-8 is read with the bytes that cannot be decoded replaced.
 XLSX files are read as they are.
 
+## Layer growth
+
+`--method layer` fits the thickness w of a reaction layer against the anneal time t. This is a
+synthetic table with the time in minutes and the thickness in micrometres:
+
+```
+time_min,thickness_um
+4,21
+9,29
+16,41
+25,49
+36,61
+```
+
+```bash
+meso-kit diffusion fit layer.csv --method layer --unit-t min --dx-cu 0.25
+```
+
+```
+layer growth: k = 1.687e-12 +- 3.2e-14 m2/s, R2 = 0.9952, D = 2.812e-13 +- 5.3e-15 m2/s
+columns: time = 'time_min' in min (--unit-t), width = 'thickness_um' in um (default)
+exponent n of w ~ t^n (log-log fit, 5 points): 0.487 +- 0.02, 95 % interval 0.42 to 0.55 (the square-root law has n = 0.5)
+```
+
+Columns and units:
+
+- The time column is the one whose name has the word `time`, `t`, `zeit`, `duration` or `dauer`.
+  The width column has `width`, `w`, `thickness`, `layer`, `dicke`, `breite` or `schichtdicke`.
+  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). If the kit cannot tell, it stops and
+  names the columns it found. Choose them with `--t-col NAME --w-col NAME`.
+- The time unit is seconds unless you give `--unit-t s|min|h|d`. The width unit is micrometres
+  unless you give `--unit-w m|mm|um|nm`. A table in minutes without `--unit-t min` gives a k that
+  is 60 times too large. A column name with a unit that contradicts the option (`Zeit_min`
+  without `--unit-t min`) stops the fit. Every fit prints the columns and units it used.
+- `--dx-cu` is a fraction from 0 to 1 (0.25, not 25).
+
+What the fit assumes:
+
+- The model is w^2 = k t, a line through the origin, fitted without weights. The long times
+  have the largest w^2 and therefore dominate k.
+- Growth is controlled by diffusion. There is no starting layer and no incubation time.
+- Some papers write w^2 = 2 k t. Then their k is half of the k here.
+- D = k / (24 dx) holds only for a couple that reacts as A2B, AB and AB2 with a linear
+  concentration gradient in the layer, where dx is the mole-fraction difference you give with
+  `--dx-cu`. For any other couple use k alone.
+- R2 shows how close the points are to the line w^2 = k t. It is no test of the square-root
+  law. The test is the exponent n of a straight-line fit of ln w against ln t. The kit prints
+  n with its standard error and a 95 % interval from the t distribution, and writes them into
+  `result.json`. It warns when 0.5 lies outside the interval: the width does not follow the
+  square root of time within its scatter, so k changes with the times you use. With fewer than
+  three different times no exponent can be given. The interval is wide for few points.
+
 ## Tests and licence
 
 ```bash
