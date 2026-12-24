@@ -129,6 +129,10 @@ that has other text in it, such as sample names, is not checked. A column of sam
 such as `1,5` or `1 200` is checked, also when the fit does not use it. A cell that is one
 group alone (`1.234`) is a decimal number, except in the case of whole numbers above.
 
+`diffusion fit` needs UTF-8 text and refuses other files. In Excel save as "CSV UTF-8". A
+`--init` file that is not UTF-8 is read with the bytes that cannot be decoded replaced.
+XLSX files are read as they are.
+
 ## Tests and licence
 
 ```bash
