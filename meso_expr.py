@@ -443,14 +443,20 @@ LAYER_W_WORDS = ("width", "w", "thickness", "layer", "dicke", "breite", "schicht
 PROFILE_X_WORDS = ("pos", "position", "distance", "depth", "ort", "abstand")
 # "x" counts as position only alone or with a length unit (x, x_um, x [mm]). In x_Al it is the
 # mole fraction of Al, a concentration.
-TIME_UNIT_WORDS = {"s": "s", "sec": "s", "second": "s", "seconds": "s", "sek": "s",
+TIME_UNIT_WORDS = {"s": "s", "sec": "s", "secs": "s", "second": "s", "seconds": "s", "sek": "s",
+                   "sekunde": "s", "sekunden": "s",
                    "min": "min", "mins": "min", "minute": "min", "minutes": "min", "minuten": "min",
                    "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h", "std": "h",
                    "stunde": "h", "stunden": "h", "d": "d", "day": "d", "days": "d", "tag": "d",
                    "tage": "d"}
-LENGTH_UNIT_WORDS = {"m": "m", "mm": "mm", "um": "um", "\u00b5m": "um", "\u03bcm": "um",
-                     "micron": "um", "microns": "um", "micrometer": "um", "mikrometer": "um",
-                     "nm": "nm"}
+LENGTH_UNIT_WORDS = {"m": "m", "meter": "m", "meters": "m", "metre": "m", "metres": "m",
+                     "mm": "mm", "millimeter": "mm", "millimeters": "mm", "millimetre": "mm",
+                     "millimetres": "mm",
+                     "um": "um", "\u00b5m": "um", "\u03bcm": "um", "micron": "um", "microns": "um",
+                     "micrometer": "um", "micrometers": "um", "micrometre": "um", "micrometres": "um",
+                     "mikrometer": "um",
+                     "nm": "nm", "nanometer": "nm", "nanometers": "nm", "nanometre": "nm",
+                     "nanometres": "nm"}
 
 
 def name_words(name):

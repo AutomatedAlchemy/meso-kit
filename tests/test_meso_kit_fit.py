@@ -219,6 +219,31 @@ def test_column_units_from_names():
     assert mx.column_unit("thickness", mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) is None
 
 
+@pytest.mark.parametrize("name,words,units,expected", [
+    ("Zeit in Sekunden", "LAYER_T_WORDS", "TIME_UNIT_WORDS", "s"),
+    ("time (seconds)", "LAYER_T_WORDS", "TIME_UNIT_WORDS", "s"),
+    ("Zeit in Minuten", "LAYER_T_WORDS", "TIME_UNIT_WORDS", "min"),
+    ("Dicke in Millimeter", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "mm"),
+    ("thickness (millimeter)", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "mm"),
+    ("thickness (millimetres)", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "mm"),
+    ("thickness (nanometers)", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "nm"),
+    ("Dicke in Nanometer", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "nm"),
+    ("width in micrometers", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "um"),
+    ("Breite in Mikrometer", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "um"),
+    ("width in metres", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "m"),
+    ("Dicke in Meter", "LAYER_W_WORDS", "LENGTH_UNIT_WORDS", "m"),
+])
+def test_written_out_units_in_column_names(name, words, units, expected):
+    assert mx.column_unit(name, getattr(mx, words), getattr(mx, units)) == expected
+
+
+def test_written_out_unit_that_contradicts_the_option_stops():
+    with pytest.raises(ValueError, match="'Zeit in Sekunden' is in s, but --unit-t is min"):
+        mx.layer_units({"unit_t": "min"}, "Zeit in Sekunden", "Dicke")
+    with pytest.raises(ValueError, match="'Dicke in Millimeter' is in mm, but --unit-w is um"):
+        mx.layer_units({"unit_t": "s"}, "time", "Dicke in Millimeter")
+
+
 def test_layer_unit_contradiction_stops():
     params = {}
     with pytest.raises(ValueError, match="is in min, but --unit-t is s \\(the default\\)"):
