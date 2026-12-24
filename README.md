@@ -9,22 +9,19 @@ Small solvers for a materials simulation lecture and for diffusion lab experimen
 - `kmc`: kinetic Monte Carlo of vacancies
 
 Each solver checks itself against a known result (erf solution, Onsager magnetisation,
-coarsening exponents, `D = Γa²/4`) and writes a `film/` folder (a `frames.csv` plus PNG or `.npy` frames) that a video
-tool can render. The folder layout is the film contract in [docs/film.md](docs/film.md).
+coarsening exponents, `D = Γa²/4`) and writes a `film/` folder (a `frames.csv` plus PNG or
+`.npy` frames) that simfilm-kit can render as a video. The folder layout is in
+[docs/film.md](docs/film.md).
 
 ## Example
 
 [![Explicit against implicit Euler, Cahn-Hilliard against Allen-Cahn, the Ising model at three temperatures. Click for the full video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
 
-The GIF is a silent 10-second excerpt. Click it for the full 27-second video
-([docs/readme_demo.mp4](docs/readme_demo.mp4), 720p, 2.6 MB). It shows three runs of this
-kit: the explicit Euler scheme at r = 0.6 zigzagging and blowing up while implicit Euler
-stays smooth, Cahn-Hilliard and Allen-Cahn coarsening with growth slopes 1/3 and 1/2 (the exponent checks of both runs
-pass), and the 2D Ising model at T = 2.0, 2.27 and 2.6 (the critical temperature
-is 2.269).
+The picture has three parts. The explicit Euler scheme at r = 0.6 zigzags and blows up while
+implicit Euler stays smooth. Cahn-Hilliard and Allen-Cahn coarsen with growth slopes 1/3 and
+1/2. The 2D Ising model runs at T = 2.0, 2.27 and 2.6 (the critical temperature is 2.269).
 
-The runs (about 2 minutes). Their film text is English. `--lang de` writes the German
-titles, notes and unit names for the German lecture.
+The commands for these runs (about 2 minutes in all):
 
 ```bash
 meso-kit diffusion --scheme explicit --r 0.6 --length 6e-5 --nx 61 --time 40 --film-until 40 --name expl-video
@@ -34,39 +31,78 @@ meso-kit phasefield --model ac --n 256 --np 4 --name ac-video
 meso-kit ising --L 50 --T 2.0 2.27 2.6 --film-T 2.0 2.27 2.6 --start hot --sweeps 600 --therm 100 --film-every 5 --name ising-video
 ```
 
-The three storyboards are [docs/readme_demo_1.json](docs/readme_demo_1.json) to
-`readme_demo_3.json` (1280 x 720, 9 s each). They say which film folders of these runs
-the video shows, in which order and over which time range.
+Each run prints its values and checks and writes `result.json` and a `film/` folder to
+`~/meso-kit/runs/<name>-1/`. Film titles, notes and unit names are English. `--lang de` writes
+them in German.
 
-The GIF is 3.4 s of each film (film 1 from 1.2 s, film 2 from 3.0 s, film 3 from 0 s),
-10 frames per second, 720 px wide, with a palette from `palettegen` and `paletteuse`.
+The two diffusion runs end with `checks: warn`. This is expected. Explicit Euler is unstable
+above r = 0.5, and implicit Euler is first order in time and misses the exact solution by
+1.1e-3 at this time step.
+
+How these runs become the video above: [docs/demo-video.md](docs/demo-video.md).
+
+### With other kits
+
+![Two phase field runs of meso-kit joined by simfilm-kit in one film with a shared clock](docs/readme_chain.png)
+
+simfilm-kit reads the film folders of both runs and shows them at the same time t. In
+Cahn-Hilliard the amount of each phase is conserved, in Allen-Cahn it is not. At t = 140 the
+Allen-Cahn domains are larger.
+
+```bash
+export MESO_KIT_RUNS=./runs
+meso-kit phasefield --model ch --n 256 --np 2 --name ch                                 # 38 s
+meso-kit phasefield --model ac --n 256 --np 2 --name ac                                 # 26 s
+simfilm-kit render docs/readme_chain_board.json -o coarsening.mp4                       # 37 s
+ffmpeg -ss 3.2 -i coarsening.mp4 -frames:v 1 frame.png
+python examples/render_readme_chain.py ./runs/ch-1 ./runs/ac-1 frame.png --out docs   # needs numpy, matplotlib and ffmpeg
+```
+
+`simfilm-kit new meso-kit:ch-1 meso-kit:ac-1 -o board.json --lang en` writes a first board. The one
+in [docs/readme_chain_board.json](docs/readme_chain_board.json) has larger panels.
 
 ## Install
 
 ```bash
-git clone <this repo> ~/meso-kit && cd ~/meso-kit
+git clone https://github.com/AutomatedAlchemy/meso-kit.git ~/meso-kit && cd ~/meso-kit
 pip install -r requirements.txt      # cli-tools-kit, for --install only
-meso-kit setup-venv                  # engine venv with numpy, scipy, pandas, openpyxl, matplotlib
-python3 main.py --install            # bash alias `meso-kit` + Claude skill
+python3 main.py setup-venv           # engine venv with numpy, scipy, pandas, openpyxl, matplotlib
+python3 main.py --install            # bash alias `meso-kit` + Claude Code skill
 source ~/.bashrc
 meso-kit doctor
 ```
 
-Before `--install` the alias does not exist yet: run `python3 main.py setup-venv` for the
-first call. `main.py` itself uses the standard library only. The solvers run in an engine
-python: the variable `MESO_KIT_PYTHON`, else the tool-owned venv
-`~/.local/share/meso-kit/venv` that `setup-venv` creates from `requirements-engine.txt`
-(Python 3.11 or newer). Runs go to `~/meso-kit/runs/` (`MESO_KIT_RUNS`). `simrun.py` is the
-simrun template, the same file in every kit.
+If pip refuses with "externally-managed-environment", skip the `pip install` line and
+`--install`, and run `python3 main.py` instead of the alias, or use a Python environment of
+your own for both.
 
-## Usage
+`main.py` itself uses the standard library only. The solvers run in an engine python
+(Python 3.11 or newer): the one in `MESO_KIT_PYTHON`, else the venv
+`~/.local/share/meso-kit/venv` that `setup-venv` creates from `requirements-engine.txt`.
+Runs go to `~/meso-kit/runs/` (`MESO_KIT_RUNS`).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `diffusion` | 1D diffusion, `--scheme explicit\|implicit\|cn` |
+| `diffusion fit DATA --method erf\|matano\|layer\|arrhenius` | fits of measured profiles |
+| `phasefield --model ch\|ac` | Cahn-Hilliard or Allen-Cahn |
+| `ising` | 2D Ising model |
+| `kmc` | kinetic Monte Carlo of vacancies |
+| `accept` | full-size checks of all solvers |
+| `doctor`, `setup-venv` | engine python, disk; creates the engine venv |
+| `runs`, `status`, `wait`, `cancel`, `resume`, `collect` | run handling |
+
+Options are in `meso-kit <command> --help`. `meso-kit --print-skill` prints the full command
+list. Without the alias, run `python3 main.py` instead of `meso-kit`.
+
+## Tests and licence
 
 ```bash
-meso-kit diffusion --scheme explicit --r 0.6 --help
-meso-kit phasefield --model ch --help
-meso-kit doctor
-meso-kit --print-skill            # the full command list
+python3 -m pytest -q -p no:cacheprovider   # offline, no venv needed, about 45 s
 ```
 
-Tests: `python3 -m pytest -q -p no:cacheprovider` (offline, no venv needed, about 45 s;
-`MESO_KIT_SLOW=1` adds the full-size checks). Licence: MIT.
+`MESO_KIT_SLOW=1` in front of the command adds the full-size checks.
+
+MIT.

@@ -1,0 +1,93 @@
+{
+ "version": 1,
+ "lang": "en",
+ "size": [
+  1440,
+  810
+ ],
+ "fps": 30,
+ "duration_s": 6,
+ "title": "Coarsening on one time axis",
+ "sync": {
+  "quantity": "log10_t",
+  "from": null,
+  "to": null,
+  "segments": []
+ },
+ "panels": [
+  {
+   "id": "a",
+   "kind": "field",
+   "source": "meso-kit:ch-1",
+   "rect": [
+    0.03,
+    0.085,
+    0.46,
+    0.6
+   ],
+   "sync_column": "log10_t",
+   "label": "Cahn-Hilliard",
+   "field": {
+    "cmap": "RdBu_r",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": true,
+    "label": ""
+   }
+  },
+  {
+   "id": "b",
+   "kind": "field",
+   "source": "meso-kit:ac-1",
+   "rect": [
+    0.51,
+    0.085,
+    0.46,
+    0.6
+   ],
+   "sync_column": "log10_t",
+   "label": "Allen-Cahn",
+   "field": {
+    "cmap": "RdBu_r",
+    "vmin": -1.0,
+    "vmax": 1.0,
+    "interpolate": true,
+    "label": ""
+   }
+  },
+  {
+   "id": "curve",
+   "kind": "curve",
+   "source": "meso-kit:ch-1",
+   "rect": [
+    0.03,
+    0.7,
+    0.94,
+    0.22
+   ],
+   "sync_column": "log10_t",
+   "label": "Domain size in lattice spacings",
+   "curve": {
+    "x": "t",
+    "y": "L_film",
+    "xscale": 1,
+    "logx": true,
+    "logy": true,
+    "ghost": true,
+    "xlabel": "t in time units",
+    "ylabel": "length",
+    "label": "Cahn-Hilliard (conserved), 256x256",
+    "guides": [],
+    "series": [
+     {
+      "source": "meso-kit:ac-1",
+      "y": "L_film",
+      "label": "Allen-Cahn (not conserved), 256x256"
+     }
+    ]
+   }
+  }
+ ],
+ "captions": [],
+ "footer": ""
+}
