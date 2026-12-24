@@ -254,6 +254,31 @@ def test_input_file_with_space_and_umlaut_is_staged(env, tmp_path):
     assert res["values"]["D_m2_s"] == pytest.approx(1e-12, rel=1e-3)
 
 
+@pytest.mark.parametrize("header,rows", [
+    ("z_um,x_Al,c_Ni", lambda x, c: f"{x},{c},{1 - c}"),
+    ("z_um,x_Al", lambda x, c: f"{x},{c}"),
+    ("distance_um,x_Al", lambda x, c: f"{x},{c}"),
+    ("depth_um,x_Al,x_Ni", lambda x, c: f"{x},{c},{1 - c}"),
+    ("c_Al,xpos", lambda x, c: f"{c},{x}"),
+])
+def test_erf_fit_does_not_take_a_mole_fraction_x_Al_for_the_position(env, tmp_path, header, rows):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("pandas")
+    pytest.importorskip("matplotlib")
+    from math import erfc, sqrt
+    x = np.linspace(0, 20, 201)                       # um
+    c = [0.5 * erfc((xi - 10) * 1e-6 / (2 * sqrt(1e-14 * 3600))) for xi in x]
+    data = tmp_path / "profile.csv"
+    data.write_text(header + "\n" + "".join(rows(a, b) + "\n" for a, b in zip(x, c)))
+    res = run_json(env, "diffusion", "fit", str(data), "--method", "erf", "--unit-x", "um",
+                   "--time", "1h")
+    assert res["values"]["D_m2_s"] == pytest.approx(1e-14, rel=1e-3)
+    assert res["values"]["x_col"] == header.split(",")[-1 if header.endswith("xpos") else 0]
+    text = cli(env, "diffusion", "fit", str(data), "--method", "erf", "--unit-x", "um",
+               "--time", "1h", check=0).stdout
+    assert f"position = '{res['values']['x_col']}' in um, concentration = '{res['values']['c_col']}'" in text
+
+
 def test_bad_column_gives_one_error_line(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "p.csv"

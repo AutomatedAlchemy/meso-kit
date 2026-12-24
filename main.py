@@ -198,8 +198,11 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
 - `diffusion fit`: `--time`/`--temperature` take units (201h, 30min, 1100C, 1373K).
   `matano` with several sheets and temperatures also fits Arrhenius on the mean D
   (`--avg-range LO HI` in the units of the c column, default 10-90 % of the step).
-  `erf` and `matano` take the position column by a whole word in its name (`pos`, `position`, `x`,
-  `distance`, `depth`, `ort`, `abstand`), else the first number column. `--x-col --c-col` choose.
+  `erf` and `matano` take the position column by a whole word in its name (`pos`, `position`,
+  `distance`, `depth`, `ort`, `abstand`), by the name `x` alone or with a length unit (`x_um`,
+  `x [mm]`; not `x_Al`, that is a mole fraction), or by `pos` inside the name (`xpos`), else the
+  first number column. The concentration is the first number column after it. The output names
+  both columns. `--x-col --c-col` choose.
 - `diffusion fit --method layer` fits w^2 = k t to a table of anneal time t and layer width w:
   - Columns are found by a whole word in the name (`time`, `t`, `zeit`, `dauer`; `width`, `w`,
     `thickness`, `dicke`, `breite` and a few more), with a unit allowed (`Zeit_min`, `Dicke (um)`).
@@ -429,12 +432,16 @@ def format_layer(v):
 def format_fit(result):
     v = result.get("values", {})
     method = result.get("params", {}).get("method")
+    unit_x = result.get("params", {}).get("unit_x") or "m"
     if method == "erf":
         return (f"erf fit: D = {_g(v.get('D_m2_s'))} +- {_g(v.get('D_ci95_m2_s'), '.2g')} m2/s (95 %), "
-                f"x0 = {_g(v.get('x0_m'))} m, R2 = {_g(v.get('r2'))}")
+                f"x0 = {_g(v.get('x0_m'))} m, R2 = {_g(v.get('r2'))}\n"
+                f"columns: position = '{v.get('x_col')}' in {unit_x}, concentration = '{v.get('c_col')}'")
     if method == "matano":
         lines = [f"{e['sheet']}: x_M = {e['x_M_m'] * 1e6:.1f} um, mean D = {_g(e['D_mean_m2_s'])} m2/s"
-                 + (f" at {e['T_K']:.1f} K" if e.get("T_K") else "") for e in v.get("sheets", [])]
+                 + (f" at {e['T_K']:.1f} K" if e.get("T_K") else "")
+                 + f" (columns: position '{e.get('x_col')}' in {unit_x}, concentration '{e.get('c_col')}')"
+                 for e in v.get("sheets", [])]
         arr = v.get("arrhenius")
         if arr:
             lines.append(f"Arrhenius: Q = {arr['Q_kJ_mol']:.1f} +- {_g(arr.get('Q_se_kJ_mol'), '.2g')} kJ/mol, "
@@ -904,7 +911,7 @@ def build_parser():
     p.add_argument("--method", required=True, choices=("erf", "matano", "layer", "arrhenius"),
                    help="erf fit, Boltzmann-Matano, parabolic layer growth or Arrhenius")
     p.add_argument("--sheet", nargs="+", help="XLSX sheet name(s), or `all` (default: the first sheet)")
-    p.add_argument("--x-col", help="position column (default: the column named pos, x, distance, depth, ...; else the first number column)")
+    p.add_argument("--x-col", help="position column (default: the column named pos, position, x, x_um, distance, depth, ...; else the first number column)")
     p.add_argument("--c-col", help="concentration column (default: next numeric column)")
     p.add_argument("--unit-x", default="m", help="unit of the position column: m, mm, um (default m)")
     p.add_argument("--time", nargs="+", help="anneal time per sheet: 201h, 30min, seconds")

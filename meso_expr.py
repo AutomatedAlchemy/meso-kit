@@ -440,7 +440,9 @@ def parse_pair(text):
 # "thickness" is not time although it contains a t.
 LAYER_T_WORDS = ("time", "t", "zeit", "duration", "dauer")
 LAYER_W_WORDS = ("width", "w", "thickness", "layer", "dicke", "breite", "schichtdicke")
-PROFILE_X_WORDS = ("pos", "position", "x", "distance", "depth", "ort", "abstand")
+PROFILE_X_WORDS = ("pos", "position", "distance", "depth", "ort", "abstand")
+# "x" counts as position only alone or with a length unit (x, x_um, x [mm]). In x_Al it is the
+# mole fraction of Al, a concentration.
 TIME_UNIT_WORDS = {"s": "s", "sec": "s", "second": "s", "seconds": "s", "sek": "s",
                    "min": "min", "mins": "min", "minute": "min", "minutes": "min", "minuten": "min",
                    "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h", "std": "h",
@@ -509,19 +511,30 @@ def choose_layer_columns(cols, numeric, t_name=None, w_name=None):
     return t_col, w_col
 
 
+def is_x_name(name):
+    """True for the names x, x_um, x [mm], x in um: the letter x with nothing but a length
+    unit next to it."""
+    found = name_words(name)
+    return "x" in found and all(w == "x" or w == "in" or w in LENGTH_UNIT_WORDS for w in found)
+
+
 def choose_x_column(cols, numeric, name=None):
     """The position column of a profile: the one given, else the numeric column whose name
-    has a position word as a whole word, else None (the caller takes the first numeric
-    column). Several fitting names: TableError with the option --x-col."""
+    has a position word as a whole word or is x (alone or with a length unit), else the one
+    whose name contains "pos" (xpos, Messposition; not composition), else None (the caller takes the first
+    numeric column). Several fitting names: TableError with the option --x-col."""
     if name:
         if name not in cols:
             raise TableError(f"column {name!r} not found; columns: {list(cols)}")
         return name
-    hits = [c for c in numeric if has_word(c, PROFILE_X_WORDS)]
-    if len(hits) > 1:
-        raise TableError(f"position column: several columns fit ({', '.join(map(repr, hits))}); "
-                         f"columns found: {list(cols)}. Choose one with --x-col NAME")
-    return hits[0] if hits else None
+    for hits in ([c for c in numeric if has_word(c, PROFILE_X_WORDS) or is_x_name(c)],
+                 [c for c in numeric if "pos" in str(c).lower() and "compos" not in str(c).lower()]):
+        if len(hits) > 1:
+            raise TableError(f"position column: several columns fit ({', '.join(map(repr, hits))}); "
+                             f"columns found: {list(cols)}. Choose one with --x-col NAME")
+        if hits:
+            return hits[0]
+    return None
 
 
 def layer_unit(params, key, col, words, unit_words, default, option):

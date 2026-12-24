@@ -61,7 +61,7 @@ def read_tables(path, sheets=None):
 
 def pick_column(df, name, after=None, hint=None):
     """The column called name; or, without a name, the first column whose name contains
-    hint, else the first numeric column after `after`."""
+    hint, else the first numeric column after `after`, else the first one before it."""
     cols = list(df.columns)
     if name:
         if name not in cols:
@@ -72,7 +72,7 @@ def pick_column(df, name, after=None, hint=None):
             if hint in str(col).lower():
                 return col
     start = cols.index(after) + 1 if after in cols else 0
-    for col in cols[start:]:
+    for col in cols[start:] + cols[:max(start - 1, 0)]:
         if _is_number_column(df[col]) and df[col].notna().sum() > 2:
             return col
     raise ValueError(f"no numeric column found; columns: {cols}")

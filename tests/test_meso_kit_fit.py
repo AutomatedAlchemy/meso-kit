@@ -198,6 +198,19 @@ def test_profile_position_column_by_whole_word():
         mf.pick_x_column(_frame(x=[1, 2, 3], position=[4, 5, 6]))
 
 
+def test_profile_x_is_a_position_only_alone_or_with_a_length_unit():
+    for name in ("x", "X", "x_um", "x [mm]", "x in um", "x(\u00b5m)"):
+        assert mf.pick_x_column(_frame(**{"c_Ni": [4, 5, 6], name: [1, 2, 3]})) == name
+    # x_Al, x_Ni are mole fractions: not the position
+    assert mf.pick_x_column(_frame(z_um=[1, 2, 3], x_Al=[4, 5, 6], c_Ni=[7, 8, 9])) == "z_um"
+    assert mf.pick_x_column(_frame(distance_um=[1, 2, 3], x_Al=[4, 5, 6])) == "distance_um"
+    assert mf.pick_x_column(_frame(depth_um=[1, 2, 3], x_Al=[4, 5, 6], x_Ni=[7, 8, 9])) == "depth_um"
+    # a name that holds "pos" but is not a whole word is the second choice
+    assert mf.pick_x_column(_frame(c_Al=[4, 5, 6], xpos=[1, 2, 3])) == "xpos"
+    assert mf.pick_x_column(_frame(c_Al=[4, 5, 6], Messposition=[1, 2, 3])) == "Messposition"
+    assert mf.pick_x_column(_frame(c_Al=[4, 5, 6], composition_Ni=[1, 2, 3])) == "c_Al"
+
+
 def test_column_units_from_names():
     assert mx.column_unit("Zeit_min", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "min"
     assert mx.column_unit("time in h", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "h"
