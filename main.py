@@ -19,7 +19,7 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).resolve()
 SCRIPT_DIR = SCRIPT_PATH.parent
 PACKAGE = "meso_kit"
-KIT_VERSION = "0.1.0"
+KIT_VERSION = "0.2.0"
 SKILL_NAME = "meso-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
