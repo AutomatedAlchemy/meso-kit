@@ -368,6 +368,8 @@ def read_numeric_table(path):
         else:
             parts = [p for p in line.replace(";", ",").replace("\t", ",").replace(" ", ",")
                      .strip().split(",") if p]
+        if not parts:                             # an empty line or a row of empty cells (;;)
+            continue
         try:
             row = [float(p) for p in parts]
         except ValueError:

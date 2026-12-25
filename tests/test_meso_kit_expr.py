@@ -149,6 +149,14 @@ def test_init_file_keeps_header_and_comment_lines_around_the_numbers(tmp_path):
     assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
 
 
+def test_init_file_skips_rows_of_empty_cells(tmp_path):
+    path = tmp_path / "empty.csv"
+    path.write_text("x;c\n0;1\n;;\n1;0\n;;\n", encoding="utf-8")
+    assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
+    path.write_text("x,c\n0,1\n,,\n1,0\n,,\n", encoding="utf-8")
+    assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
+
+
 def test_text_cell_in_a_column_of_decimal_comma_numbers_is_named(tmp_path):
     path = tmp_path / "nv.csv"
     path.write_text("x [um];c\n0;1,5\n10;1,25\n20;<0,2\n30;0,1\n", encoding="utf-8")
