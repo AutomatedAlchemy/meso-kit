@@ -162,8 +162,8 @@ write it, is read as the separator and not as data.
 
 A column that a fit does not use is not looked at, so sample names or sample numbers such as
 `1,5` or `1 200` there change nothing. When the kit has to guess a column (no name that
-fits, no option), it takes the columns that pandas reads as numbers first, as the public
-version did. A column with a kit mark (`-`, `n.d.`), a decimal comma or a thousands number
+fits, no option), it takes the columns that pandas reads as numbers first, as version
+0.1.0 did. A column with a kit mark (`-`, `n.d.`), a decimal comma or a thousands number
 is guessed only when no such column is left. The output names the columns it used, for
 every method. A cell that is one group alone (`1.234`) is a decimal number, except in the
 case of whole numbers above.

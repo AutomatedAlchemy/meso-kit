@@ -370,7 +370,7 @@ PROFILE = "x,{mid},c\n1,{a},0.9\n2,{b},0.8\n3,{a},0.5\n4,{a},0.2\n5,{a},0.1\n"
      ";", ("Distance", "Cu")),
 ])
 def test_a_column_that_only_a_kit_mark_or_a_decimal_comma_makes_text_is_not_guessed(method, text, sep, names):
-    # the public version skipped such a column when it looked for the second column; so does the fit
+    # version 0.1.0 skipped such a column when it looked for the second column; so does the fit
     plan = mx.plan_fit(method, _table(text, sep), {})
     assert plan.names == names
 
@@ -472,6 +472,37 @@ def test_one_column_given_by_an_option_and_no_other_one_asks_for_the_other_optio
     with pytest.raises(mx.TableError, match=r"--c-col.*'c'.*--x-col") as info:
         mx.plan_fit("erf", _table("c,z\n0.9,1\n0.8,2\n0.5,3\n0.2,4\n"), {"c_col": "c"})
     assert "only one column fits" not in str(info.value)
+
+
+def test_a_text_column_with_a_width_word_does_not_stop_a_fit_that_does_not_need_it():
+    plan = mx.plan_fit("layer", _table("time,layer,d_um\n1,Ni3Al,1\n4,Ni3Al,2\n9,NiAl,3\n"), {})
+    assert plan.names == ("time", "d_um")
+
+
+@pytest.mark.parametrize("cells, first", [("um|2|3|4", "um"), ("12 um|13 um|14 um|15 um", "12 um"),
+                                          ("2|3|x|4", "x"), ("<1|n.d.|NiAl|-", "<1")])
+def test_a_width_column_with_numbers_and_text_is_named_and_not_replaced(cells, first):
+    rows = "".join(f"{n},{cell},{n + 5}\n" for n, cell in enumerate(cells.split("|"), start=1))
+    with pytest.raises(mx.TableError, match=rf"column 'layer' contains text \('{first}' in line"):
+        mx.plan_fit("layer", _table("time,layer,d_um\n" + rows), {})
+
+
+def test_a_text_column_is_named_when_no_other_column_is_left():
+    with pytest.raises(mx.TableError, match=r"column 'layer' contains text \('Ni3Al' in line 2\)"):
+        mx.plan_fit("layer", _table("time,layer\n1,Ni3Al\n4,Ni3Al\n9,NiAl\n"), {})
+
+
+def test_a_power_in_the_name_of_a_guessed_width_is_said():
+    with pytest.raises(mx.TableError, match=r"column 'd\^2' has a power or a root in its name"):
+        mx.plan_fit("layer", _table("time,d^2\n1,1\n4,2\n9,3\n"), {})
+
+
+@pytest.mark.parametrize("text, sep", [("x,c\n0.0,1.0\n0.0005,1\n0.001,0.5\n", ","), ("0.0 1.0\n1.0 0.5\n", " "),
+                                       ("# a, b\n0.0 1.0\n1.0 0.5\n", " "), ("0.0;1.0\n1.0;0.5\n", ";")])
+def test_the_separator_of_an_init_file_is_named_right(tmp_path, text, sep):
+    path = tmp_path / "i.csv"
+    path.write_text(text, encoding="utf-8")
+    assert mx.read_numeric_table(path)[1] == sep
 
 
 def test_a_power_in_a_time_name_is_said_to_be_a_power_in_the_name():

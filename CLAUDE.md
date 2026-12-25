@@ -132,7 +132,7 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   the old choice would be wrong: a temperature, a power or a root, text, one column twice, a
   unit that contradicts the option. When a column is guessed, `pick_column` takes the columns
   that pandas reads as numbers first (`Table.plain`: numbers, inf and the pandas marks only),
-  as the public version did; a column with kit marks or decimal commas comes only after them.
+  as version 0.1.0 did; a column with kit marks or decimal commas comes only after them.
   Do not let `numeric` alone decide a guess. The CSV header as written goes to the worker in
   `df.attrs["raw"]`, for XLSX it is read from the first row, so a column called `c.1` next to
   `c` is not a doubled name.

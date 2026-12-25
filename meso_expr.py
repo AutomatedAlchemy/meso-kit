@@ -314,7 +314,7 @@ class Table:
         return text is None and count > 0
 
     def plain(self, j):
-        """True when pandas would read column j as numbers, as the public version of the kit
+        """True when pandas would read column j as numbers, as version 0.1.0 of the kit
         tested it: every cell is a number (decimal point, inf) or one of PANDAS_MARKS, and one
         is a number. A column with a decimal comma, a thousands number or a mark of the kit
         (n.d., -) is not plain. Guessing a column prefers the plain ones."""
@@ -470,7 +470,7 @@ def read_numeric_table(path):
         except TableError as exc:
             raise TableError(f"{name}: {exc}") from None
     sep = (";" if any(";" in ln for ln in data) else "\t" if block else
-           "," if any("," in ln for ln in data) else " ")
+           "," if any("," in ln and _is_data_line(ln.replace(",", " ")) for ln in lines) else " ")
     rows = []
     for n, line in enumerate(lines, start=1):
         if re.fullmatch(r"[;,\t ]*", line.strip()):   # an empty line or a row of empty cells (;;)
@@ -793,7 +793,7 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
     (a numeric one; a column with text in it that fits the hint is a TableError); else of the
     first numeric column with more than two numbers after column `after`, else the first one
     before it. A column that pandas reads as numbers (Table.plain) comes before a column that
-    holds kit marks or decimal commas: the public version skipped the second kind, and so does
+    holds kit marks or decimal commas: version 0.1.0 skipped the second kind, and so does
     this guess while a plain column is left. With before_another, the first column of a pair
     (no `after`) counts as plain only when a plain column follows it, so that a position column
     with a missing mark is still taken as the position when the concentration is the only plain
@@ -846,6 +846,11 @@ def choose_layer_columns(table, t_name=None, w_name=None):
         if len(all_hits[other]) > 1 and len(all_hits[one]) == 1 and all_hits[one][0] in all_hits[other]:
             all_hits[other] = [j for j in all_hits[other] if j != all_hits[one][0]]
 
+    def text_column(words):
+        """The first column with text cells and one of the words in its name, or None."""
+        return next((j for j, name in enumerate(names) if table.state(j)[1] and j not in given
+                     and has_word(name, words) and not is_temperature_name(name)), None)
+
     def choose(j_given, key, words, label, option):
         if j_given is not None:
             return j_given
@@ -859,10 +864,11 @@ def choose_layer_columns(table, t_name=None, w_name=None):
                              f"not the measured value. Choose the columns with --t-col NAME --w-col NAME; "
                              f"columns found: {names}")
         if not plain:
-            for j, name in enumerate(names):
-                text = table.state(j)[1]
-                if text and j not in given and has_word(name, words) and not is_temperature_name(name):
-                    raise _text_error(name, text)
+            unusable = text_column(words)
+            if unusable is not None and any(cell_kind(cell) not in (None, "missing")
+                                            or re.match(r"\W*\d", str(cell))
+                                            for cell in table.columns[unusable]):
+                raise _text_error(names[unusable], table.state(unusable)[1])   # numbers, or '12 um'
         return plain[0] if plain else None
 
     t_col = choose(given[0], "t", LAYER_T_WORDS, "time column", "--t-col")
@@ -889,18 +895,21 @@ def choose_layer_columns(table, t_name=None, w_name=None):
         what = "width"
         if w_col is None:
             w_col = pick_column(table, after=t_col, skip=temps | {t_col})
-        for j in (t_col, w_col):
-            if is_transformed(names[j]) and j not in given:
-                raise TableError(f"column {names[j]!r} has a power or a root in its name, not the "
-                                 f"measured value. Choose the columns with --t-col NAME --w-col NAME; "
-                                 f"columns found: {names}")
     except TableError:
+        unusable = text_column(LAYER_T_WORDS if what == "time" else LAYER_W_WORDS)
+        if unusable is not None:
+            raise _text_error(names[unusable], table.state(unusable)[1]) from None
         if what == "time" and w_col is None:
             what = "time or width"
         raise TableError(
             f"cannot tell which column is the {what}; columns found: {names}. Choose them "
             f"with --t-col NAME --w-col NAME (names that count as time: {', '.join(LAYER_T_WORDS)}; "
             f"as width: {', '.join(LAYER_W_WORDS)})") from None
+    for j in (t_col, w_col):
+        if is_transformed(names[j]) and j not in given:
+            raise TableError(f"column {names[j]!r} has a power or a root in its name, not the "
+                             f"measured value. Choose the columns with --t-col NAME --w-col NAME; "
+                             f"columns found: {names}")
     return t_col, w_col
 
 
