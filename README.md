@@ -206,7 +206,9 @@ What the fit assumes:
 - Some papers write w^2 = 2 k t. Then their k is half of the k here.
 - D = k / (24 dx) holds only for a couple that reacts as A2B, AB and AB2 with a linear
   concentration gradient in the layer, where dx is the mole-fraction difference you give with
-  `--dx-cu`. For any other couple use k alone.
+  `--dx-cu`. For any other couple use k alone. The factor 24 is not from a paper: it is the
+  formula of the lab instructions of the lecture this kit was written for, and the kit does not
+  derive it.
 - R2 shows how close the points are to the line w^2 = k t. It is no test of the square-root
   law. The test is the exponent n of a straight-line fit of ln w against ln t. The kit prints
   n with its standard error and a 95 % interval from the t distribution, and writes them into
@@ -227,6 +229,7 @@ What the fit assumes:
 - Exact spontaneous magnetisation: C. N. Yang, The Spontaneous Magnetization of a Two-Dimensional Ising Model, Phys. Rev. 85, 808-816 (1952): <https://doi.org/10.1103/PhysRev.85.808>.
 - Binder cumulant: K. Binder, Finite size scaling analysis of Ising model block distribution functions, Z. Phys. B 43, 119-140 (1981): <https://doi.org/10.1007/BF01293604>.
 - Residence-time algorithm of `kmc`: A. B. Bortz, M. H. Kalos, J. L. Lebowitz, A new algorithm for Monte Carlo simulation of Ising spin systems, J. Comput. Phys. 17, 10-18 (1975): <https://doi.org/10.1016/0021-9991(75)90060-1>.
+- Correlation factor of a tracer on the square lattice, f = 1/(pi - 1) = 0.46694, named in the comment of `meso_kmc.py` (the vacancy walkers of `kmc` have none): J. L. Bocquet, Correlation factor for diffusion in cubic crystals with solute-vacancy interactions of arbitrary range, Philos. Mag. 94, 3603-3631 (2014): <https://doi.org/10.1080/14786435.2014.965768>. The paper gives the value as a known result of random walk theory.
 - Boltzmann-Matano analysis of `diffusion fit`: W. Sprengel, M. Koiwa, The Decisive Contributions by L. Boltzmann and C. Matano to the Quantitative Analysis of Diffusion Phenomena, Diffusion Foundations 1, 49-57 (2014): <https://doi.org/10.4028/www.scientific.net/DF.1.49>. Original by L. Boltzmann, Zur Integration der Diffusionsgleichung bei variabeln Diffusionscoefficienten, Ann. Phys. 289, 959-964 (1894): <https://doi.org/10.1002/andp.18942891315>.
 
 ## Tests and licence

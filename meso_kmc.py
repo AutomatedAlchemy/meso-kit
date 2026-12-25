@@ -4,7 +4,9 @@ Residence-time algorithm (kinetic Monte Carlo): a vacancy has four jumps of rate
 Each step picks one of the four jumps (all equally likely) and advances the clock by
 dt = -ln(u)/Gamma, u uniform in (0, 1]. With Eb, T, nu: Gamma = nu exp(-Eb/(k_B T)).
 Diffusion coefficient in 2D: D = Gamma a^2 / 4. The vacancy's own D has no correlation
-factor (a tracer atom would need f = 0.467 on the square lattice).
+factor. A tracer atom would need f = 0.467 on the square lattice: the exact value of the vacancy
+mechanism there is f = 1/(pi - 1) = 0.46694 (J. L. Bocquet, Philos. Mag. 94, 3603-3631 (2014),
+https://doi.org/10.1080/14786435.2014.965768, which names it as a known result of random walk theory).
 The walkers are independent; D is the slope of <R^2>(t) = 4 D t over common times.
 """
 from __future__ import annotations
