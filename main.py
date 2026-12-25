@@ -215,8 +215,9 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
     The output names the columns and units used.
   - `--dx-cu` is the mole-fraction difference, a fraction above 0 and up to 1 (0.25, not 25). With
     it the fit also gives D = k/(24 dx_Cu), valid only for an A2B/AB/AB2 couple with a linear
-    gradient in the layer. Without it the fit gives k alone. The factor 24 is from the lab
-    instructions of the lecture, not from a paper, and the kit does not derive it.
+    gradient in the layer. Without it the fit gives k alone. The factor 24 is the mass
+    balance of an AB layer between A2B and AB2: composition steps of 1/6 at both boundaries give
+    dw/dt = 12 D dx_Cu/w.
   - It prints the exponent n of w ~ t^n with a 95 % interval. This tests the square-root law, R^2
     does not. The check `exponent` warns when 0.5 is outside the interval: then k depends on the
     times used, and D is doubtful. It needs at least three different times.

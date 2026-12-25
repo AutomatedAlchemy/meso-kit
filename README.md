@@ -206,9 +206,12 @@ What the fit assumes:
 - Some papers write w^2 = 2 k t. Then their k is half of the k here.
 - D = k / (24 dx) holds only for a couple that reacts as A2B, AB and AB2 with a linear
   concentration gradient in the layer, where dx is the mole-fraction difference you give with
-  `--dx-cu`. For any other couple use k alone. The factor 24 is not from a paper: it is the
-  formula of the lab instructions of the lecture this kit was written for, and the kit does not
-  derive it.
+  `--dx-cu`. For any other couple use k alone. The formula was taken from the lab
+  instructions of the lecture this kit was written for. The factor 24 follows from a mass
+  balance for an AB layer between A2B and AB2, with equal atomic volumes and no diffusion in the
+  two neighbours. The composition steps at the two boundaries are 1/2 - 1/3 = 1/6 and
+  2/3 - 1/2 = 1/6. The flux D dx/w moves each boundary at 6 D dx/w, so dw/dt = 12 D dx/w and
+  w^2 = 24 D dx t. This neglects dx against 1/6.
 - R2 shows how close the points are to the line w^2 = k t. It is no test of the square-root
   law. The test is the exponent n of a straight-line fit of ln w against ln t. The kit prints
   n with its standard error and a 95 % interval from the t distribution, and writes them into
