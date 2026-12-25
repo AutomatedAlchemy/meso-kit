@@ -414,7 +414,7 @@ def _pm(value, se):
 def format_layer(v):
     """The layer fit: k and D with their errors, the columns and units used, the exponent."""
     lines = [f"layer growth: k = {_pm(v.get('k_m2_s'), v.get('k_se_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}"
-             + (f", D = {_pm(v['D_m2_s'], v.get('D_se_m2_s'))} m2/s" if v.get("D_m2_s") else "")]
+             + (f", D = {_pm(v['D_m2_s'], v.get('D_se_m2_s'))} m2/s" if v.get("D_m2_s") is not None else "")]
     if v.get("t_col") is not None:
         src = {"option": "--unit-t", "default": "default"}
         srw = {"option": "--unit-w", "default": "default"}

@@ -591,6 +591,12 @@ def test_layer_fit_names_the_line_of_the_file_for_a_text_cell(env, tmp_path, bod
     assert f"'min' in line {line})" in proc.stderr
 
 
+def test_format_layer_prints_a_diffusivity_of_zero():
+    text = _main().format_layer({"k_m2_s": 0.0, "r2": 1.0, "D_m2_s": 0.0, "exponent": None})
+    assert "D = 0 m2/s" in text
+    assert "D = " not in _main().format_layer({"k_m2_s": 1e-15, "r2": 1.0, "exponent": None})
+
+
 def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"
