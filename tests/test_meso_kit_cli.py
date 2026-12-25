@@ -578,6 +578,19 @@ def test_layer_fit_two_header_names_equal_after_stripping_stop_with_exit_2(env, 
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
+@pytest.mark.parametrize("body, line", [
+    ("sep=;\ntime;width\nmin;um\n2;8.7\n5;13.0\n12;21.2\n", 3),
+    ("time;width\n\n2;8,7\n\nmin;9,0\n5;13,0\n12;21,2\n", 5),
+    ("sep=;\r\ntime;width\r\n\r\n2;8,7\r\nmin;9,0\r\n5;13,0\r\n12;21,2\r\n", 5),
+])
+def test_layer_fit_names_the_line_of_the_file_for_a_text_cell(env, tmp_path, body, line):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_bytes(body.encode())
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    assert f"'min' in line {line})" in proc.stderr
+
+
 def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"

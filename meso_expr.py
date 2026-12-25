@@ -300,7 +300,7 @@ def read_table_text(path):
     sep = ";" if ";" in first else "\t" if "\t" in first else ","
     forced = re.match(r"sep=(.)[ \t]*\r?\n", text)
     if forced:                                    # a first line `sep=;` as some Excel exports write
-        text = text[forced.end():]
+        text = "\n" + text[forced.end():]          # a blank line keeps the line numbers of the file
         sep = forced.group(1)
     try:
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
@@ -308,7 +308,7 @@ def read_table_text(path):
         for r in reader:
             if r:
                 rows.append(r)
-                lines.append(reader.line_num + (1 if forced else 0))
+                lines.append(reader.line_num)
     except csv.Error as exc:
         raise TableError(f"{name} cannot be read as a table ({exc})") from None
     width = len(rows[0]) if rows else 0
@@ -332,10 +332,15 @@ def read_table_text(path):
     if decimal == ".":
         return text, sep, decimal
     out = io.StringIO()
-    writer = csv.writer(out, delimiter=sep, lineterminator="\n")
-    for i, r in enumerate(rows):
-        writer.writerow([c.strip().replace(",", ".") if i and j in numeric and
-                         _cell_kind(c) == "comma" else c for j, c in enumerate(r)])
+    done = 0                                      # lines written so far
+    for i, (r, line) in enumerate(zip(rows, lines)):
+        piece = io.StringIO()
+        csv.writer(piece, delimiter=sep, lineterminator="\n").writerow(
+            [c.strip().replace(",", ".") if i and j in numeric and _cell_kind(c) == "comma"
+             else c for j, c in enumerate(r)])
+        # blank lines stay blank, so that a message can name the line of the file
+        out.write("\n" * max(0, line - done - piece.getvalue().count("\n")) + piece.getvalue())
+        done = out.getvalue().count("\n")
     return out.getvalue(), sep, decimal
 
 

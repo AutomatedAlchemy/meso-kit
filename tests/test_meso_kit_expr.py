@@ -172,7 +172,7 @@ def test_first_line_sep_of_an_excel_export_is_skipped(tmp_path):
     path = tmp_path / "s.csv"
     path.write_text("sep=;\nx [um];c\n0;1,5\n10;1,25\n", encoding="utf-8")
     text, sep, decimal = mx.read_table_text(path)
-    assert (sep, decimal) == (";", ",") and text.splitlines() == ["x [um];c", "0;1.5", "10;1.25"]
+    assert (sep, decimal) == (";", ",") and text.splitlines() == ["", "x [um];c", "0;1.5", "10;1.25"]   # the sep= line stays blank: line numbers match the file
     path.write_text("sep=;\nx [um];c\n0;1,5\n10;abc\n20;1,25\n", encoding="utf-8")
     with pytest.raises(mx.TableError, match=r"'abc' \(line 4\)"):         # the line of the file
         mx.read_table_text(path)
