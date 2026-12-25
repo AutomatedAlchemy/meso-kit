@@ -279,13 +279,14 @@ def test_erf_fit_does_not_take_a_mole_fraction_x_Al_for_the_position(env, tmp_pa
     assert f"position = '{res['values']['x_col']}' in um, concentration = '{res['values']['c_col']}'" in text
 
 
-@pytest.mark.parametrize("body", ['x,c\n0,1\n"0,5","0,5"\n1,0\n', "x;c\n0;1\n1'200;0,5\n1300;0,2\n"])
-def test_init_file_with_a_line_that_is_not_numbers_is_refused_with_exit_2(env, tmp_path, body):
+@pytest.mark.parametrize("body, where", [('x,c\n0,1\n"0,5","0,5"\n1,0\n', "q.csv: line 3"),
+                                         ("x;c\n0;1\n1'200;0,5\n1300;0,2\n", "q.csv: column 1: '1'200'")])
+def test_init_file_with_a_line_that_is_not_numbers_is_refused_with_exit_2(env, tmp_path, body, where):
     q = tmp_path / "q.csv"
     q.write_text(body, encoding="utf-8")
     proc = cli(env, "diffusion", "--init", str(q), "--nx", "41", "--length", "1", "--time", "1",
                "--D", "1e-3", "--frames", "3", check=2)
-    assert "q.csv: line 3" in proc.stderr and "is not a row of numbers" in proc.stderr
+    assert where in proc.stderr and Path(env["MESO_KIT_RUNS"]).name not in proc.stderr
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
@@ -294,7 +295,7 @@ def test_text_cell_among_decimal_comma_numbers_is_named_and_stops_with_exit_2(en
     data.write_text("Position [um];c\n0;1,0\n10;<0,2\n20;0,5\n30;0,1\n", encoding="utf-8")
     proc = cli(env, "diffusion", "fit", str(data), "--method", "erf", "--time", "1h", "--unit-x", "um",
                check=2)
-    assert "column 'c': '<0,2' (line 3) is text" in proc.stderr
+    assert "column 'c' contains text ('<0,2' in line 3)" in proc.stderr
     assert "decimal sign point" not in proc.stderr and "Traceback" not in proc.stderr
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
@@ -305,9 +306,10 @@ def test_bad_column_gives_one_error_line(env, tmp_path):
     data.write_text("position_um,c\n0,1\n1,0.5\n2,0\n")
     proc = cli(env, "diffusion", "fit", str(data), "--method", "erf", "--time", "2h",
                "--x-col", "nope")
-    assert proc.returncode != 0
+    assert proc.returncode == 2
     out = proc.stdout + proc.stderr
-    assert "error: diffusion-fit:" in out and "Traceback" not in out
+    assert "column 'nope' not found" in out and "Traceback" not in out
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
 def test_collect_summary_missing_or_damaged(tmp_path):
@@ -689,13 +691,13 @@ def test_format_layer_prints_a_diffusivity_of_zero():
 def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"
-    data.write_text("a,b\n2,8.7\n5,13.0\n12,21.2\n")
+    data.write_text("x,thickness\n2,8.7\n5,13.0\n12,21.2\n")
     proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
     out = proc.stdout + proc.stderr
-    assert "columns found: ['a', 'b']" in out and "--t-col NAME --w-col NAME" in out
-    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", "a", "--w-col", "b",
-             check=0)
-    assert "time = 'a'" in ok.stdout
+    assert "columns found: ['x', 'thickness']" in out and "--t-col NAME --w-col NAME" in out
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", "x", "--w-col",
+             "thickness", check=0)
+    assert "time = 'x'" in ok.stdout
 
 
 def test_layer_fit_does_not_take_columns_made_for_a_parabolic_plot(env, tmp_path):

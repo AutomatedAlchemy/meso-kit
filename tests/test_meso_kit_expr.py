@@ -133,7 +133,6 @@ def test_read_numeric_rows(tmp_path):
 
 @pytest.mark.parametrize("body, line, why", [
     ('x,c\n0,1\n"0,5","0,5"\n1,0\n', 3, "a number in quotes"),
-    ("x;c\n0;1\n1'200;0,5\n1300;0,2\n", 3, "text or a missing value"),
     ("x;c\n0;1\n0,5;n.v.\n1;0\n", 3, "text or a missing value"),
     ("x,c\n0,1\n0.5,nan\n1,0\n", 3, "text or a missing value"),
 ])
@@ -141,6 +140,13 @@ def test_init_file_refuses_a_line_that_is_not_numbers_after_the_first_row(tmp_pa
     path = tmp_path / "q.csv"
     path.write_text(body, encoding="utf-8")
     with pytest.raises(mx.TableError, match=rf"q.csv: line {line} .*{why}"):
+        mx.read_numeric_table(path)
+
+
+def test_init_file_names_the_cell_with_a_thousands_separator(tmp_path):
+    path = tmp_path / "q.csv"
+    path.write_text("x;c\n0;1\n1'200;0,5\n1300;0,2\n", encoding="utf-8")
+    with pytest.raises(mx.TableError, match=r"q.csv: column 1: '1'200' has a thousands separator"):
         mx.read_numeric_table(path)
 
 
@@ -158,36 +164,41 @@ def test_init_file_skips_rows_of_empty_cells(tmp_path):
     assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
 
 
+def _plan(path, method="erf", **options):
+    return mx.plan_fit(method, mx.read_table(path), options)
+
+
 def test_decimal_comma_table_time_grows_with_the_rows_not_with_their_square(tmp_path):
     path = tmp_path / "big.csv"
     n = 40000
     path.write_text("time;width\n" + "".join(f"{i};{i * 0.5:.3f}\n".replace(".", ",") for i in range(n)),
                     encoding="utf-8")
     start = time.perf_counter()
-    text, sep, decimal = mx.read_table_text(path)
-    assert time.perf_counter() - start < 3.0          # 12 s when every row copied the whole output
-    assert decimal == "," and len(text.splitlines()) == n + 1 and text.splitlines()[2] == "1;0.500"
+    table = mx.read_table(path)
+    plan = mx.plan_fit("layer", table, {})
+    assert time.perf_counter() - start < 3.0
+    assert plan.decimal == "," and len(table.columns[0]) == n and table.columns[1][1] == "0,500"
 
 
 def test_text_cell_in_a_column_of_decimal_comma_numbers_is_named(tmp_path):
     path = tmp_path / "nv.csv"
     path.write_text("x [um];c\n0;1,5\n10;1,25\n20;<0,2\n30;0,1\n", encoding="utf-8")
-    with pytest.raises(mx.TableError, match=r"nv.csv: column 'c': '<0,2' \(line 4\) is text"):
-        mx.read_table_text(path)
+    with pytest.raises(mx.TableError, match=r"column 'c' contains text \('<0,2' in line 4\)"):
+        _plan(path)
     # n.v. and n.d. mark a missing value: the column stays a number column with the decimal comma
-    path.write_text("x [um];c\n0;1,5\n10;n.v.\n20;N.D.\n30;0,1\n", encoding="utf-8")
-    text, sep, decimal = mx.read_table_text(path)
-    assert (sep, decimal) == (";", ",") and "10;n.v." in text and "0;1.5" in text
+    path.write_text("x [um];c\n0;1,5\n10;n.v.\n20;N.D.\n30;0,1\n40;0,2\n", encoding="utf-8")
+    plan = _plan(path)
+    assert (mx.read_table(path).sep, plan.decimal) == (";", ",") and plan.names == ("x [um]", "c")
 
 
 def test_first_line_sep_of_an_excel_export_is_skipped(tmp_path):
     path = tmp_path / "s.csv"
-    path.write_text("sep=;\nx [um];c\n0;1,5\n10;1,25\n", encoding="utf-8")
-    text, sep, decimal = mx.read_table_text(path)
-    assert (sep, decimal) == (";", ",") and text.splitlines() == ["", "x [um];c", "0;1.5", "10;1.25"]   # the sep= line stays blank: line numbers match the file
-    path.write_text("sep=;\nx [um];c\n0;1,5\n10;abc\n20;1,25\n", encoding="utf-8")
-    with pytest.raises(mx.TableError, match=r"'abc' \(line 4\)"):         # the line of the file
-        mx.read_table_text(path)
+    path.write_text("sep=;\nx [um];c\n0;1,5\n10;1,25\n20;1,0\n", encoding="utf-8")
+    table = mx.read_table(path)
+    assert (table.sep, table.names, _plan(path).decimal) == (";", ["x [um]", "c"], ",")
+    path.write_text("sep=;\nx [um];c\n0;1,5\n10;abc\n20;1,25\n30;1,0\n", encoding="utf-8")
+    with pytest.raises(mx.TableError, match=r"'abc' in line 4"):          # the line of the file
+        _plan(path)
 
 
 # ── tables with a decimal comma (German Excel) ──────────────────────────────
@@ -208,52 +219,48 @@ def _write(path, rows, sep, decimal, bom=False, crlf=False):
 def test_decimal_comma_table_reads_like_the_point_table(tmp_path, sep, bom, crlf):
     point = _write(tmp_path / "p.csv", POINT_ROWS, ",", ".")
     german = _write(tmp_path / "g.csv", POINT_ROWS, sep, ",", bom, crlf)
-    text_p, sep_p, dec_p = mx.read_table_text(point)
-    text_g, sep_g, dec_g = mx.read_table_text(german)
-    assert (sep_p, dec_p, sep_g, dec_g) == (",", ".", sep, ",")
-    cells = lambda text, s: [ln.split(s) for ln in text.splitlines()]      # noqa: E731
-    assert cells(text_g, sep)[1:] == cells(text_p, ",")[1:]
+    (table_p, plan_p), (table_g, plan_g) = [(mx.read_table(f), _plan(f)) for f in (point, german)]
+    assert (table_p.sep, plan_p.decimal, table_g.sep, plan_g.decimal) == (",", ".", sep, ",")
+    numbers = lambda table: [[mx.read_number(c) for c in col] for col in table.columns]      # noqa: E731
+    assert numbers(table_g) == numbers(table_p) == [[0.0, 10.25, 20.0], [1.5, 1.25e-3, -0.5]]
     assert mx.read_numeric_rows(german) == mx.read_numeric_rows(point) == [
         [0.0, 1.5], [10.25, 1.25e-3], [20.0, -0.5]]
-    assert mx.table_format_line("g.csv", sep_g, dec_g).endswith("decimal sign comma")
+    assert mx.table_format_line("g.csv", sep, plan_g.decimal).endswith("decimal sign comma")
 
 
 def test_point_table_with_semicolons_is_unchanged(tmp_path):
     path = _write(tmp_path / "s.csv", POINT_ROWS, ";", ".", bom=True, crlf=True)
-    assert mx.read_table_text(path)[1:] == (";", ".")
+    assert (mx.read_table(path).sep, _plan(path).decimal) == (";", ".")
     assert mx.read_numeric_rows(path)[1] == [10.25, 1.25e-3]
 
 
 @pytest.mark.parametrize("lines, message", [
-    (["x,c", "1,5,2,5"], "more values than the header"),
-    (["x;c", "1,5;2.5"], "decimal comma and some a decimal point"),
-    (["x;c", "1.234,5;2,5"], "thousands separator"),
-    (["x;c", "1.234.567;2,5"], "thousands separator"),
-    (["x;c", "1 234;2,5"], "thousands separator"),
-    (["x,c", '"0,5","1,5"', '"1,0","0,5"'], "decimal comma in a comma-separated table"),
-    (["x,c", '0,"0,002"', "1,1.002"], "decimal comma and some a decimal point"),
+    (["x,c", "1,5,2,5", "1,2", "3,4"], "more values than the header"),
+    (["x;c", "1,5;2.5", "2,5;1.5", "3,5;1.5"], "decimal comma and some a decimal point"),
+    (["x;c", "1.234,5;2,5", "2,0;3,5", "3,0;1,5"], "thousands separator"),
+    (["x;c", "1.234.567;2,5", "2;3,5", "3;4,5"], "thousands separator"),
+    (["x;c", "1 234;2,5", "5;3,5", "6;1,5"], "thousands separator"),
+    (["x,c", '"0,5","1,5"', '"1,0","0,5"', '"2,0","0,5"'], "decimal comma in a comma-separated table"),
+    (["x,c", '0,"0,002"', "1,1.002", "2,1.003"], "decimal comma and some a decimal point"),
     (["x;c", "800;1", "900;2", "1.000;3", "1.100;4"], "thousands number"),
     (["x;c", "800;1", "900;2", "1,000;3", "1,100;4"], "thousands number"),
 ])
 def test_unreadable_tables_are_refused(tmp_path, lines, message):
     path = tmp_path / "t.csv"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=message):
-        mx.read_table_text(path)
-    if ";" in lines[0] and "thousands number" not in message:
-        with pytest.raises(ValueError, match=message):
-            mx.read_numeric_rows(path)
+    with pytest.raises(mx.TableError, match=message):
+        _plan(path)
 
 
 def test_refusal_names_the_column_and_the_cell(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("x;c [at.-%]\n800;1\n900;2\n1.000;3\n", encoding="utf-8")
     with pytest.raises(mx.TableError, match=r"t.csv: column 'x': '1.000'.*'800'"):
-        mx.read_table_text(path)
+        _plan(path)
 
 
 @pytest.mark.parametrize("lines", [
-    ["x;c", "0,1;1", "0,2;2"],                                     # decimals with ';'
+    ["x;c", "0,1;1", "0,2;2", "0,3;3"],                            # decimals with ';'
     ["x;c", "800;1", "900;2", "1.5;3", "1.000;4"],                 # another number of decimals
     ["x;c", "0.500;1", "1.000;2", "2.000;3"],                      # all with three decimals
     ["x;c", "1.000;1", "2.000;2", "3.000;3"],                      # no whole number of 3 digits
@@ -261,16 +268,19 @@ def test_refusal_names_the_column_and_the_cell(tmp_path):
 def test_whole_numbers_with_a_group_lookalike_only_refuse_the_one_case(tmp_path, lines):
     path = tmp_path / "t.csv"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert mx.read_table_text(path)[1] == ";"
+    assert mx.read_table(path).sep == ";"
+    _plan(path)
     mx.read_numeric_rows(path)
 
 
-def test_a_column_that_is_not_all_numbers_is_not_checked(tmp_path):
+def test_a_column_that_a_fit_does_not_use_is_not_checked(tmp_path):
     path = tmp_path / "lab.csv"
     path.write_text("x;c;sample\n0;0,5;1 200\n10;0,25;S2\n20;0,125;1.200.300\n", encoding="utf-8")
-    text, sep, decimal = mx.read_table_text(path)
-    assert (sep, decimal) == (";", ",")
-    assert text.splitlines()[1:] == ["0;0.5;1 200", "10;0.25;S2", "20;0.125;1.200.300"]
+    assert (mx.read_table(path).sep, _plan(path).decimal) == (";", ",")
+    path.write_text("x;c;sample\n0;0,5;1 200\n10;0,25;1,5\n20;0,125;1.200.300\n", encoding="utf-8")
+    assert _plan(path).names == ("x", "c")
+    with pytest.raises(mx.TableError, match="thousands separator"):          # a column named by an option is used
+        _plan(path, "layer", t_col="x", w_col="sample")
 
 
 def test_init_file_with_a_semicolon_in_a_comment_keeps_the_comma_separator(tmp_path):
@@ -281,3 +291,59 @@ def test_init_file_with_a_semicolon_in_a_comment_keeps_the_comma_separator(tmp_p
     assert rows == [[0.0, 1.0], [0.5, 1.0], [1.0, 0.0]]
     path.write_text("x [m]; c\n0,1\n0.5,1\n1,0\n0.0005,1\n", encoding="utf-8")
     assert mx.read_numeric_rows(path)[1] == [0.5, 1.0]
+
+
+# ── one reading of a table: missing marks, number cells, column choice ──────
+
+LAYER_ROWS = "time,width\n2,8.7\n5,{mark}\n12,21.2\n30,32.2\n"
+
+
+@pytest.mark.parametrize("mark", ["NULL", " null ", "None", "#N/A", "<NA>", "inf", "n.d.", " N.V. ", "-", "--", ""])
+def test_one_list_of_missing_marks_is_used_by_the_check_and_the_column_choice(mark):
+    plan = mx.plan_fit("layer", mx._parse_table(LAYER_ROWS.format(mark=mark), ",", "t.csv"), {})
+    assert plan.names == ("time", "width")
+    german = LAYER_ROWS.replace(",", ";").replace(".", ",").format(mark=mark)
+    plan = mx.plan_fit("layer", mx._parse_table(german, ";", "t.csv"), {})
+    assert (plan.names, plan.decimal) == (("time", "width"), ",")
+
+
+def test_a_text_cell_is_not_a_missing_mark():
+    with pytest.raises(mx.TableError, match=r"column 'width' contains text \('abc' in line 3\)"):
+        mx.plan_fit("layer", mx._parse_table(LAYER_ROWS.format(mark="abc"), ",", "t.csv"),
+                    {"t_col": "time", "w_col": "width"})
+
+
+def test_init_file_with_a_line_of_separators_only_reads_the_rows(tmp_path):
+    path = tmp_path / "i.csv"
+    path.write_text("0,1\n;;\n1,0.5\n,,\n2,0\n", encoding="utf-8")
+    assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.5], [2.0, 0.0]]
+
+
+@pytest.mark.parametrize("name, is_temperature", [
+    ("T_min (\u00b0C)", True), ("T_max [K]", True), ("T anneal (K)", True), ("T_C", True),
+    ("Time t (min) 900C", False), ("t (h) at 500 C", False), ("t [s] at 300 K", False), ("t", False),
+    ("T_min", False),
+])
+def test_a_temperature_unit_in_brackets_makes_a_name_with_t_a_temperature(name, is_temperature):
+    assert mx.is_temperature_name(name) is is_temperature
+
+
+def test_layer_columns_without_a_known_name_are_the_ones_the_fits_always_took():
+    plan = mx.plan_fit("layer", mx._parse_table("A,layer_um\n7,5.4\n22,9.5\n29,10.9\n", ",", "t.csv"), {})
+    assert plan.names == ("A", "layer_um")
+    plan = mx.plan_fit("layer", mx._parse_table("T_min (\u00b0C),t_anneal,B\n600,7,5.4\n600,22,9.5\n"
+                                                "600,29,10.9\n", ",", "t.csv"), {})
+    assert plan.names == ("t_anneal", "B")
+    with pytest.raises(mx.TableError, match="cannot tell which column is the time"):
+        mx.plan_fit("layer", mx._parse_table("x,thickness\n7,5.4\n22,9.5\n29,10.9\n", ",", "t.csv"), {})
+
+
+@pytest.mark.parametrize("method, header, options, message", [
+    ("erf", "Position,c\nx,1\n", {}, r"column 'Position' contains text \('x' in line 2\)"),
+    ("erf", "x,c,c\n0,1,1\n1,1,0\n2,0,0\n", {"c_col": "c"}, "column 'c' occurs 2 times in the header"),
+    ("arrhenius", "T_K,D,D\n600,1,1\n700,2,1\n800,3,1\n", {"D_col": "D"}, "column 'D' occurs 2 times"),
+    ("arrhenius", "a,b\n600,x\n700,y\n800,z\n", {}, "contains text|no numeric column"),
+])
+def test_a_table_where_a_fit_would_use_a_wrong_column_is_refused_before_the_run(method, header, options, message):
+    with pytest.raises(mx.TableError, match=message):
+        mx.plan_fit(method, mx._parse_table(header, ",", "t.csv"), options)

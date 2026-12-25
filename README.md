@@ -130,7 +130,8 @@ meso-kit diffusion fit examples/profile_de.csv --method erf --time 1h --unit-x u
 ```
 
 The kit refuses a CSV that it cannot read without guessing, with a message that names the
-column and the first cell, and exit code 2:
+column and the first cell, and exit code 2, before a run folder exists. It looks at the columns
+the fit uses, not at the others:
 
 - a comma as separator and as decimal sign (a comma-separated table with `"0,5"` in quotes),
 - decimal commas mixed with decimal points,
@@ -139,7 +140,7 @@ column and the first cell, and exit code 2:
   or a tab as separator). It may mean 1000 or 1.0. Write 1000,
 - two header names that differ only in the spaces around them (`time` and ` time`). The fits
   ignore those spaces, also in `--t-col` and the like. Empty header cells (`x;c;;`) and names
-  that are written exactly alike are not refused, except for a layer fit whose `--t-col` or
+  that are written exactly alike are not refused, except when an option such as `--c-col` or
   `--w-col` names such a column (`time,width,width`): the kit cannot tell which of the two is
   meant, so rename one of them.
 
@@ -150,19 +151,22 @@ or comment line with a `;` changes nothing. Lines before the first row of number
 comments) are skipped, and so are empty lines, rows of empty cells (`;;`, `,,`) and lines that
 start with `#`. Any other line after the first row (a quoted number, `n.v.`, `1'200`) is refused with exit 2 and its line number.
 
-A cell with `n.d.`, `n.v.`, `n/a`, `na`, `nan`, `-` or `--` counts as a missing value, and the
-point is left out of the fit. Any other text in a column of numbers with a decimal comma (`<0,2`)
+One list of missing marks holds everywhere (the check before the run, the fit, `--init`, XLSX):
+an empty cell, `NaN`, `NA`, `N/A`, `#N/A`, `<NA>`, `NULL`, `None` (in any case) and the kit's
+own `n.d.`, `n.v.`, `nd`, `-` and `--`, with or without spaces around them. The point is left
+out of the fit. `inf` is a number as before. Any other text in a column the fit uses (`<0,2`)
 is refused with the column, the line and the cell. A first line `sep=;`, as some Excel exports
 write it, is read as the separator and not as data.
 
-In a table for `diffusion fit` a column is checked when every cell in it is a number. A column
-that has other text in it, such as sample names, is not checked. A column of sample numbers
-such as `1,5` or `1 200` is checked, also when the fit does not use it. A cell that is one
-group alone (`1.234`) is a decimal number, except in the case of whole numbers above.
+A column that a fit does not use is not looked at, so sample names or sample numbers such as
+`1,5` or `1 200` there change nothing. A cell that is one group alone (`1.234`) is a decimal
+number, except in the case of whole numbers above.
 
 `diffusion fit` needs UTF-8 text and refuses other files. In Excel save as "CSV UTF-8". A
 `--init` file that is not UTF-8 is read with the bytes that cannot be decoded replaced.
-XLSX files are read as they are.
+XLSX files are read by pandas. A cell of numbers stored as text (`'8.7'`) is read as a number,
+and the same rules for missing marks, decimal commas and column choice apply as for a CSV. A
+refusal for an XLSX table comes from the run (a failed run folder), not before it.
 
 ## Layer growth
 
@@ -194,14 +198,17 @@ Columns and units:
   `haltezeit`.
   The width column has `width`, `w`, `thickness`, `layer`, `dicke`, `breite` or `schichtdicke`.
   A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). A `t` with a temperature unit
-  after it (`T_C`, `T (K)`, `T_anneal (°C)`) is a temperature, not the time; a name such as
-  `t (h) at 500 C` or `t at 500 C` (a unit right after a number) is still a time. If the kit cannot tell, it stops and
-  names the columns it found. Choose them with `--t-col NAME --w-col NAME`. A name with a power
+  after it (`T_C`, `T (K)`, `T_anneal (°C)`, `T_min (°C)`, `T_max [K]`) is a temperature, not the
+  time; a name such as `t (h) at 500 C`, `t at 500 C` or `Time t (min) 900C` (a unit right
+  after a number, or a bracket with a time unit) is still a time. Without such a name the kit
+  reads the table as it always did: the first column with a `t` in its name (not a temperature,
+  not text) is the time, and the first number column after it is the width. If that does not
+  decide, it stops and names the columns it found. Choose them with
+  `--t-col NAME --w-col NAME`. A name with a power
   or a root (`w^2`, `sqrt time`, `t^0.5`) is never taken as time or width. A row of units under
   the header makes the column text: the kit names the cell and asks you to remove the row. This
-  also holds for a column given with `--t-col` or `--w-col`. A missing mark in it (an empty cell,
-  `n.d.`, `NULL`, `#N/A`, also with a space next to it) leaves the row out of the fit and is
-  not text.
+  also holds for a column given with `--t-col` or `--w-col`. A missing mark in it (see the list
+  above) leaves the row out of the fit and is not text.
 - The time unit is seconds unless you give `--unit-t s|min|h|d`. The width unit is micrometres
   unless you give `--unit-w m|mm|um|nm`. A table in minutes without `--unit-t min` gives a k that
   is 60 times too large. A column name with a unit that contradicts the option (`Zeit_min`

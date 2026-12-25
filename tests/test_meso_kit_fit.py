@@ -133,7 +133,9 @@ def test_german_csv_gives_the_same_table_as_points(tmp_path):
                                                        lineterminator="\r\n").encode("utf-8"))
     (_, want), = mf.read_tables(point).items()
     (_, got), = mf.read_tables(german).items()
-    pd.testing.assert_frame_equal(got, want, check_exact=True)
+    assert list(got.columns) == list(want.columns)
+    for col in ("position [m]", "c"):
+        assert all((a == b).all() for a, b in zip(mf.xy(got, col, "c"), mf.xy(want, col, "c")))
 
 
 def test_missing_value_marks_in_a_german_profile_are_dropped_not_fatal(tmp_path):
@@ -273,7 +275,7 @@ def test_layer_columns_option_overrides_and_the_other_one_is_found():
 
 
 @pytest.mark.parametrize("cols, message", [
-    ({"a": [1, 2, 3], "b": [4, 5, 6]}, "cannot tell which column is the time or width"),
+    ({"a": [1, 2, 3], "note": ["x", "y", "z"]}, "cannot tell which column is the width"),
     ({"time": [1, 2, 3], "time_min": [1, 2, 3], "w": [4, 5, 6]}, "several columns fit"),
     ({"x": [1, 2, 3], "thickness": [7, 8, 9]}, "cannot tell which column is the time"),
     ({"layer time": [1, 2, 3], "x": [4, 5, 6]}, "fits both"),
@@ -548,7 +550,7 @@ def test_two_header_names_that_are_equal_after_stripping_are_refused(tmp_path):
     with pytest.raises(mx.TableError, match=r"dup.csv: the columns 'time' and ' time' have the same name"):
         mf.read_tables(path)
     with pytest.raises(mx.TableError, match="have the same name"):
-        mx.read_table_text(path)
+        mx.read_table(path)
 
 
 def test_header_names_empty_or_exactly_equal_are_not_refused():
@@ -602,3 +604,29 @@ def test_run_layer_from_csv_with_units_in_the_names(tmp_path):
     assert {c["name"] for c in checks} == {"fit_r2", "exponent"}
     with pytest.raises(ValueError, match="is in min, but --unit-t is s"):
         mf.run({"method": "layer"}, str(path), str(out))
+
+
+def test_xlsx_numbers_stored_as_text_and_a_kit_mark_are_read_like_the_csv(tmp_path):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("openpyxl")
+    frame = pd.DataFrame({"x [um]": ["0", " 10", "20", "30", "40"], "c": ["1", "n.d.", "0.5", "0,2", "NULL"]})
+    path = tmp_path / "t.xlsx"
+    frame.to_excel(path, index=False)
+    (_, df), = mf.read_tables(path).items()
+    with pytest.raises(ValueError, match="decimal comma"):          # '0,2' next to '0.5' cannot be read
+        mf._profile({"unit_x": "um"}, df)
+    frame.loc[3, "c"] = "0.2"
+    frame.to_excel(path, index=False)
+    (_, df), = mf.read_tables(path).items()
+    x, c, _, x_col, c_col = mf._profile({"unit_x": "um"}, df)
+    assert (x_col, c_col) == ("x [um]", "c")
+    assert list(x) == pytest.approx([0.0, 20e-6, 30e-6]) and list(c) == [1.0, 0.5, 0.2]
+
+
+def test_csv_missing_marks_in_a_layer_table_are_dropped_in_the_worker(tmp_path):
+    pytest.importorskip("pandas")
+    path = tmp_path / "layer.csv"
+    path.write_text("time,width\n2,8.7\n5, NULL\n12,21.2\n30,#N/A\n70,50.7\n", encoding="utf-8")
+    (_, df), = mf.read_tables(path).items()
+    t_s, w_m, t_col, w_col, _ = mf._layer_data({}, df)
+    assert (t_col, w_col, list(t_s)) == ("time", "width", [2.0, 12.0, 70.0])

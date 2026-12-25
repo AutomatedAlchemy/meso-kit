@@ -112,32 +112,40 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   (field, FFT and snapshots) and ising (lattice, series, snapshots); kmc refuses
   walkers x jumps above 5e7. `expr:` allows `**` only with a number exponent |p| <= 100
   and computes in floats. Bad data files end the worker with one `error:` line, exit 2.
-- Text tables (`diffusion fit` CSV, `--init` file): `meso_expr.read_table_text` and
-  `read_numeric_table` find the separator and the decimal sign (`;` and tab allow decimal
-  commas). `main.py` checks them before a run folder exists and refuses with exit 2 what cannot
-  be read without guessing (`TableError`). `check_columns` looks only at columns in which every
-  cell is a number. `--init` takes separator and decimal sign from its lines of numbers only;
-  after its first row of numbers a line that is neither empty, a row of empty cells (`;;`), a `#`
-  comment nor a row of numbers is refused.
+- Text tables (`diffusion fit` CSV, `--init` file): one reading for all of them.
+  `meso_expr.cell_kind` is the one test for a cell (`MISSING_MARKS` is the one list of missing
+  marks: what pandas reads plus `n.d.`, `n.v.`, `nd`, `-`, `--`, in any case, spaces ignored).
+  `read_table` gives a `Table` (CSV) and `Table.from_frame` makes one from an XLSX sheet, so
+  both go through the same code. `plan_fit(method, table, options)` chooses the columns, checks
+  the decimal sign, thousands and the layer units of the columns that are used, and returns a
+  `Plan`; `main.py` calls it before a run folder exists (CSV) and refuses with exit 2
+  (`TableError`), the worker calls it again for the XLSX table (a refusal there is a failed run, exit 1) and
+  reads the cells with `read_number`. The decimal sign comes with `;` and tab. Do not add a
+  second test for a number or a second list of marks; change `cell_kind`.
+  `--init` (`read_numeric_table`) takes separator and decimal sign from its lines of numbers
+  only; after its first row of numbers a line that is neither empty, a row of separators
+  (`;;`), a `#` comment nor a row of numbers is refused.
   The fits ignore spaces around header names; two names that differ only in those spaces are
   refused (`check_header_names`), empty header cells and names written exactly alike are not;
-  only a layer fit whose `--t-col` or `--w-col` names a doubled name is refused
-  (`check_layer_table`).
-  XLSX numbers are read by pandas as they are.
+  only an option (`--x-col`, `--c-col`, `--t-col`, ...) that names a doubled name is refused.
+  Each column choice keeps what the fits did before (the origin rule) and refuses only where
+  the old choice would be wrong: a temperature, a power or a root, text, one column twice, a
+  unit that contradicts the option.
 - `diffusion fit --method layer`: time and width columns are found by whole words in the name
   (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and
   `--unit-w`, default s and um; a `t` with a temperature unit after it, `T_C`, `T (K)` or `T_anneal (°C)`,
   is a temperature, not the time (not when the unit follows a number: `t at 500 C`):
   `is_temperature_name`; a column given with `--t-col` or
-  `--w-col` is refused only for a cell that is neither a number nor a missing mark that pandas
-  reads, `is_number_cell`, and the worker reads such a cell the same way, also with spaces next to
-  it (`read_number`); a unit in the name that the kit does not know, such as `thickness_cm`,
+  `--w-col` is refused only for a cell that is neither a number nor a missing mark (`cell_kind`,
+  the worker reads it the same way with `read_number`); a unit in the name that the kit does not know, such as `thickness_cm`,
   `time (ms)` or `t [weeks]`, stops the fit with exit 2 also when `--unit-t` or `--unit-w` is
   given: `unknown_unit` counts a unit only in brackets or as its own word after the quantity
   word, and `in`, `us`, `mo`, `y` only in brackets (`us` also as the last word after the
   quantity word); a unit in brackets wins over a sample label such as `S1`, a name in doubt
   keeps the old reading; the message quotes the unit as written); an unclear table stops with exit 2 before a run folder exists (CSV only: an XLSX table is read in
-  the worker, so the same message comes from a failed run, exit 1).
+  the worker, so the same message comes from a failed run, exit 1). Without a name that fits,
+  the time is the first column with a `t` in its name and the width the first number column
+  after it, as the fits did before (`choose_layer_columns`).
   `fit_layer` also gives the log-log exponent with its 95 % interval (t distribution); the
   `exponent` check warns when 0.5 is outside it. `--dx-cu` must be in (0, 1].
 - Out of scope: potts, ferro, sorption, Kirkendall/Darken, nanoindentation, remote hosts.

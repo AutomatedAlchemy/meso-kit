@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 import ast
+import collections
 import csv
 import io
 import math
+import numbers
 import os
 import re
 import unicodedata
@@ -153,63 +155,43 @@ def d_range(text: str, c_lo: float, c_hi: float, points: int = 101):
     return min(values), max(values)
 
 
-# A number written with a decimal comma (0,5  -1,25e-3), with a decimal point (0.5), as a whole
-# number, or with thousands separators (1.234,5  1,234.5  1.234.567  1 234). One group alone
-# (1,234 or 1.234) is a decimal number here, not a thousands group, except in the case that
-# check_columns refuses (a column of whole numbers with cells such as 1.000 in it).
+# ── cells and tables ────────────────────────────────────────────────────────
+
+# A number cell is one of these. One group alone (1,234 or 1.234) is a decimal number, except in
+# the case that check_number_cells refuses (a column of whole numbers with cells such as 1.000).
 _DEC_COMMA = re.compile(r"^[+-]?\d*,\d+(?:[eE][+-]?\d+)?$")
 _DEC_POINT = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$")
 _PLAIN = re.compile(r"^[+-]?\d+(?:[eE][+-]?\d+)?$")
+_INF = re.compile(r"^[+-]?(?:inf|infinity)$", re.IGNORECASE)
 _THOUSANDS = re.compile(r"^[+-]?\d{1,3}(?:[.,\u00a0\u202f' ]\d{3})+(?:[.,]\d+)?$")
 _ONE_GROUP = re.compile(r"^[+-]?\d{1,3}[.,]\d{3}$")
 _GROUP_LOOKALIKE = re.compile(r"^[+-]?[1-9]\d{0,2}[.,]\d{3}$")
 _WHOLE_3 = re.compile(r"^[+-]?\d{3}$")
-_MISSING = ("n.d.", "n.v.", "nd", "n/a", "na", "nan", "-", "--")
+
+# The one list of missing marks, compared in lower case and without the spaces around a cell.
+# The first rows are what pandas reads as missing by itself, the last row is the kit's own.
+MISSING_MARKS = frozenset((
+    "", "#n/a", "#n/a n/a", "#na", "-1.#ind", "-1.#qnan", "-nan", "1.#ind", "1.#qnan", "<na>",
+    "n/a", "na", "nan", "null", "none",
+    "n.d.", "n.v.", "nd", "-", "--"))
 
 
-def missing_marks():
-    """The cell texts that stand for a missing value, in the spellings pandas needs."""
-    return sorted({m for mark in _MISSING for m in (mark, mark.upper(), mark.capitalize())})
-
-
-# The cell texts that pandas reads as missing by itself (its default na_values).
-_PANDAS_MISSING = frozenset(("", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
-                             "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a",
-                             "nan", "null"))
-
-
-def is_number_cell(cell):
-    """True when the worker can read the cell text as a number (also inf) or takes it as a
-    missing value (empty, n.d., NULL, #N/A and the other marks pandas knows)."""
+def cell_kind(cell):
+    """The one test for a cell of a table. "missing" (a mark of MISSING_MARKS, an empty cell,
+    nan), "inf", "plain" (a whole number, or any number that is not a text), "point" (0.5),
+    "comma" (0,5), "thousands" (1.234,5  1 234) or None for text. A cell of an XLSX sheet may
+    be a number already; a bool or a date is text."""
+    if cell is None:
+        return "missing"
+    if isinstance(cell, numbers.Real) and not isinstance(cell, bool):
+        return "missing" if cell != cell else "plain"
+    if not isinstance(cell, str):
+        return None
     cell = cell.strip()
-    if cell in _PANDAS_MISSING or cell in missing_marks():
-        return True
-    if "_" in cell:                                # float() accepts 1_000, pandas does not
-        return False
-    try:
-        float(cell)
-    except ValueError:
-        return False
-    return True
-
-
-def read_number(cell):
-    """float of a cell of a text column as the worker reads it: spaces around the text are
-    ignored and a missing mark (empty, n.d., NULL, #N/A, ...) is NaN. ValueError for text."""
-    if isinstance(cell, str):
-        cell = cell.strip()
-        if cell in _PANDAS_MISSING or cell in missing_marks():
-            return float("nan")
-    return float(cell)
-
-
-class TableError(ValueError):
-    """A text table that cannot be read without guessing (main.py ends with exit code 2)."""
-
-
-def _cell_kind(cell):
-    """"thousands", "comma", "point", "plain" (a whole number) or None (not a number)."""
-    cell = cell.strip()
+    if cell.lower() in MISSING_MARKS:
+        return "missing"
+    if _INF.match(cell):
+        return "inf"
     if _THOUSANDS.match(cell) and not _ONE_GROUP.match(cell):
         return "thousands"
     if _DEC_COMMA.match(cell):
@@ -221,71 +203,19 @@ def _cell_kind(cell):
     return None
 
 
-def numeric_columns(rows):
-    """{column index: its non-empty cells} for the columns of a table (rows without the
-    header) in which every non-empty cell is a number. Empty cells and the marks n.d., n/a,
-    na, nan, - and -- are skipped. A column with other text in it is not numeric."""
-    out = {}
-    for j in range(max((len(r) for r in rows), default=0)):
-        cells = [r[j].strip() for r in rows if j < len(r)]
-        cells = [c for c in cells if c and c.lower() not in _MISSING]
-        if cells and all(_cell_kind(c) for c in cells):
-            out[j] = cells
-    return out
+def read_number(cell):
+    """float of a cell as the fit reads it: a missing mark is NaN, a decimal comma is a point,
+    spaces around the text are ignored. ValueError for text and for a thousands number."""
+    kind = cell_kind(cell)
+    if kind is None or kind == "thousands":
+        raise ValueError(f"not a number: {cell!r}")
+    if kind == "missing":
+        return float("nan")
+    return float(cell.strip().replace(",", ".")) if isinstance(cell, str) else float(cell)
 
 
-def check_columns(rows, names=None, one_group=False):
-    """(decimal sign "," or ".", set of numeric column indices) of a table given as rows
-    without the header (see numeric_columns). Raises TableError, naming the column and the
-    first cell, for a table that cannot be read without guessing: a thousands separator, a
-    decimal comma next to a decimal point, and (one_group) a column of whole numbers of
-    three digits with cells such as 1.000 or 1,000 among them."""
-    cols = numeric_columns(rows)
-
-    def label(j):
-        return f"column '{names[j]}'" if names and j < len(names) and names[j] else f"column {j + 1}"
-
-    first = {}
-    for j, cells in cols.items():
-        for c in cells:
-            kind = _cell_kind(c)
-            if kind == "thousands":
-                raise TableError(f"{label(j)}: '{c}' has a thousands separator (such as 1.234,5 "
-                                 f"or 1 234); the number cannot be read without guessing. Export "
-                                 f"the numbers without thousands separators")
-            first.setdefault(kind, (j, c))
-        if one_group:
-            ones = [c for c in cells if _GROUP_LOOKALIKE.match(c)]
-            others = [c for c in cells if not _GROUP_LOOKALIKE.match(c)]
-            whole = [c for c in others if _WHOLE_3.match(c)]
-            if ones and whole and all(_PLAIN.match(c) for c in others):
-                raise TableError(f"{label(j)}: '{ones[0]}' may be a thousands number (1000) or "
-                                 f"a decimal number (1.0) next to the whole number '{whole[0]}'; "
-                                 f"it cannot be read without guessing. Write 1000 for a thousand")
-    if "comma" in first and "point" in first:
-        (jc, cc), (jp, cp) = first["comma"], first["point"]
-        raise TableError(f"some numbers have a decimal comma and some a decimal point "
-                         f"({label(jc)}: '{cc}', {label(jp)}: '{cp}'); use one decimal sign in "
-                         f"the whole table")
-    return ("," if "comma" in first else "."), set(cols)
-
-
-def check_text_in_number_columns(rows, names=None, lines=None):
-    """Raises a TableError for a column that is mostly numbers, with at least one decimal
-    comma among them, and has another text cell: the numbers could not be read, and the
-    message names the column and the first text cell. rows are the rows without the header,
-    lines their line numbers in the file (default: 2, 3, ...)."""
-    for j in range(max((len(r) for r in rows), default=0)):
-        cells = [(i, r[j].strip()) for i, r in enumerate(rows) if j < len(r)]
-        cells = [(i, c) for i, c in cells if c and c.lower() not in _MISSING]
-        kinds = [_cell_kind(c) for _, c in cells]
-        numbers = [k for k in kinds if k in ("comma", "point", "plain")]
-        if "comma" in numbers and len(numbers) * 2 >= len(cells) and None in kinds:
-            i, cell = next((i, c) for (i, c), k in zip(cells, kinds) if k is None)
-            col = f"column '{names[j]}'" if names and j < len(names) and names[j] else f"column {j + 1}"
-            raise TableError(f"{col}: '{cell}' (line {lines[i] if lines else i + 2}) is text, the other cells are "
-                             f"numbers. Replace it by a number or leave the cell empty "
-                             f"(n.d. and n.v. also mark a missing value)")
+class TableError(ValueError):
+    """A text table that cannot be read without guessing (main.py ends with exit code 2)."""
 
 
 def check_header_names(names, source):
@@ -305,6 +235,139 @@ def check_header_names(names, source):
         seen.setdefault(key, raw)
 
 
+def _unique_names(raw):
+    """The header as pandas names it: a name written twice becomes name, name.1, name.2 and an
+    empty one Unnamed: 3."""
+    seen, out = {}, []
+    for j, name in enumerate(raw):
+        if name == "":
+            name = f"Unnamed: {j}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name}.{seen[name]}"
+        else:
+            seen[name] = 0
+        out.append(name)
+    return out
+
+
+class Table:
+    """The cells of one table, from a CSV file (read_table) or an XLSX sheet (from_frame).
+    names: the column names, spaces around them removed, unique (a doubled name has .1 .2 added).
+    raw: the names as written in the file (without the spaces), so that a name written twice can
+    be told. columns: per column the list of cells (text as written, numbers, None).
+    lines: the line of the file of every row (default: row 0 is line 2). sep: the separator of
+    a CSV, else None."""
+
+    def __init__(self, names, columns, lines=None, raw=None, sep=None, source="table"):
+        self.raw = list(raw) if raw is not None else list(names)
+        self.names = list(names)
+        self.columns = columns
+        self.lines = lines
+        self.sep = sep
+        self.source = source
+        self._state = {}
+
+    @classmethod
+    def from_frame(cls, df, source="table"):
+        names = [c.strip() if isinstance(c, str) else c for c in df.columns]
+        raw = []
+        for name in names:
+            base = re.fullmatch(r"(.+)\.\d+", name) if isinstance(name, str) else None
+            raw.append(base.group(1) if base and base.group(1) in names else
+                       "" if isinstance(name, str) and name.startswith("Unnamed: ") else name)
+        return cls(names, [df[c].tolist() for c in df.columns], df.attrs.get("lines"), raw,
+                   df.attrs.get("sep"), df.attrs.get("source", source))
+
+    def line(self, i):
+        return self.lines[i] if self.lines else i + 2
+
+    def state(self, j):
+        """(how many numbers column j holds, (first text cell, its line) or None). Missing marks
+        count for neither."""
+        if j not in self._state:
+            count, text = 0, None
+            for i, cell in enumerate(self.columns[j]):
+                kind = cell_kind(cell)
+                if kind is None:
+                    text = (str(cell).strip(), self.line(i))
+                    break
+                count += kind != "missing"
+            self._state[j] = (count, text)
+        return self._state[j]
+
+    def numeric(self, j):
+        """True when every cell of column j is a number or a missing mark and one is a number."""
+        count, text = self.state(j)
+        return text is None and count > 0
+
+
+def _parse_table(text, sep, name):
+    """The Table of CSV text, see read_table."""
+    try:
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
+        rows, lines = [], []
+        for r in reader:
+            if r:
+                rows.append(r)
+                lines.append(reader.line_num)
+    except csv.Error as exc:
+        raise TableError(f"{name} cannot be read as a table ({exc})") from None
+    if not rows:
+        raise TableError(f"{name} is empty")
+    width = len(rows[0])
+    check_header_names(rows[0], name)
+    body = []
+    for r, line in zip(rows[1:], lines[1:]):
+        if len(r) > width and any(c.strip() for c in r[width:]):
+            hint = (" If the numbers have a decimal comma, the comma cannot also be the "
+                    "separator; save the table with ';' or a tab as separator" if sep == "," else "")
+            raise TableError(f"{name}: line {line} has more values than the header ({width}).{hint}")
+        body.append(r[:width] + [""] * (width - len(r)))
+    raw = [c.strip() for c in rows[0]]
+    return Table(_unique_names(raw), [[r[j] for r in body] for j in range(width)], lines[1:], raw,
+                 sep, name)
+
+
+def check_number_cells(columns, one_group=True, sep=None):
+    """The decimal sign ("," or ".") of the number cells in `columns`, a list of (label, cells).
+    Raises TableError, naming the column and the first cell, for what cannot be read without
+    guessing: a thousands separator, a decimal comma next to a decimal point, a decimal comma in
+    a comma-separated table, and (one_group) a column of whole numbers of three digits with
+    cells such as 1.000 or 1,000 among them."""
+    first = {}
+    for label, cells in columns:
+        cells = [c.strip() for c in cells if isinstance(c, str)]
+        kinds = [(c, cell_kind(c)) for c in cells]
+        for c, kind in kinds:
+            if kind == "thousands":
+                raise TableError(f"{label}: '{c}' has a thousands separator (such as 1.234,5 "
+                                 f"or 1 234); the number cannot be read without guessing. Export "
+                                 f"the numbers without thousands separators")
+            if kind in ("comma", "point"):
+                first.setdefault(kind, (label, c))
+        if one_group:
+            numbers_ = [c for c, kind in kinds if kind in ("comma", "point", "plain")]
+            ones = [c for c in numbers_ if _GROUP_LOOKALIKE.match(c)]
+            others = [c for c in numbers_ if not _GROUP_LOOKALIKE.match(c)]
+            whole = [c for c in others if _WHOLE_3.match(c)]
+            if ones and whole and all(_PLAIN.match(c) for c in others):
+                raise TableError(f"{label}: '{ones[0]}' may be a thousands number (1000) or "
+                                 f"a decimal number (1.0) next to the whole number '{whole[0]}'; "
+                                 f"it cannot be read without guessing. Write 1000 for a thousand")
+    if "comma" in first and "point" in first:
+        (lc, cc), (lp, cp) = first["comma"], first["point"]
+        raise TableError(f"some numbers have a decimal comma and some a decimal point "
+                         f"({lc}: '{cc}', {lp}: '{cp}'); use one decimal sign in "
+                         f"the whole table")
+    if sep == "," and "comma" in first:
+        label, cell = first["comma"]
+        raise TableError(f"{label}: '{cell}' has a decimal comma in a comma-separated table; the "
+                         f"comma cannot be separator and decimal sign. Save the table with ';' or "
+                         f"a tab as separator")
+    return "," if "comma" in first else "."
+
+
 def sep_name(sep):
     return {"\t": "tab", ",": "comma", ";": "semicolon", " ": "space"}.get(sep, repr(sep))
 
@@ -319,13 +382,12 @@ def is_excel_file(path):
     return str(path).lower().endswith((".xlsx", ".xlsm", ".xls"))
 
 
-def read_table_text(path):
-    """(text, sep, decimal) of a CSV table for the pandas reader. The separator is ';' if
-    the first line has one, else a tab if it has one, else ','. With ';' or a tab the
-    numbers may have a decimal comma; the text then has decimal points, so the numbers are
-    the same as from the table written with points. A UTF-8 byte order mark and Windows
-    line ends are accepted. Raises TableError for a table that cannot be read without
-    guessing."""
+def read_table(path):
+    """The Table of a CSV file. The separator is ';' if the first line has one, else a tab if
+    it has one, else ','. With ';' or a tab the numbers may have a decimal comma. A UTF-8 byte
+    order mark, Windows line ends and a first line `sep=;` as some Excel exports write it are
+    accepted. Raises TableError for a file that is not UTF-8, empty or ragged. Which numbers
+    can be read is decided for the columns that a fit uses (plan_fit), not here."""
     with open(path, "rb") as handle:
         raw = handle.read()
     name = os.path.basename(str(path))
@@ -339,59 +401,20 @@ def read_table_text(path):
     if forced:                                    # a first line `sep=;` as some Excel exports write
         text = "\n" + text[forced.end():]          # a blank line keeps the line numbers of the file
         sep = forced.group(1)
-    try:
-        reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
-        rows, lines = [], []
-        for r in reader:
-            if r:
-                rows.append(r)
-                lines.append(reader.line_num)
-    except csv.Error as exc:
-        raise TableError(f"{name} cannot be read as a table ({exc})") from None
-    width = len(rows[0]) if rows else 0
-    if sep == "," and any(len(r) > width for r in rows):
-        raise TableError(
-            f"{name}: a row has more values than the header ({width}). If the numbers have "
-            f"a decimal comma, the comma cannot also be the separator; save the table with "
-            f"';' or a tab as separator")
-    check_header_names(rows[0] if rows else [], name)
-    try:
-        check_text_in_number_columns(rows[1:], rows[0] if rows else None, lines[1:])
-        decimal, numeric = check_columns(rows[1:], rows[0] if rows else None,
-                                         one_group=sep != ",")
-        if sep == "," and any(_cell_kind(c) == "comma" for j in numeric for c in
-                              (r[j] for r in rows[1:] if j < len(r))):
-            raise TableError("numbers with a decimal comma in a comma-separated table; the comma "
-                             "cannot be separator and decimal sign. Save the table with ';' or "
-                             "a tab as separator")
-    except TableError as exc:
-        raise TableError(f"{name}: {exc}") from None
-    if decimal == ".":
-        return text, sep, decimal
-    out = io.StringIO()
-    done = 0                                      # lines written so far
-    for i, (r, line) in enumerate(zip(rows, lines)):
-        piece = io.StringIO()
-        csv.writer(piece, delimiter=sep, lineterminator="\n").writerow(
-            [c.strip().replace(",", ".") if i and j in numeric and _cell_kind(c) == "comma"
-             else c for j, c in enumerate(r)])
-        # blank lines stay blank, so that a message can name the line of the file
-        written = piece.getvalue()
-        pad = max(0, line - done - written.count("\n"))
-        out.write("\n" * pad + written)
-        done += pad + written.count("\n")
-    return out.getvalue(), sep, decimal
+    return _parse_table(text, sep, name)
 
 
-_DATA_TOKEN = re.compile(r"^[+-]?[\d.,]*\d[\d.,]*(?:[eE][+-]?\d+)?$")
+_DATA_LINE_CELLS = ("comma", "point", "plain", "thousands")
 
 
 def _is_data_line(line):
-    """A line of numbers: not empty, not a comment, every token looks like a number."""
+    """A line of numbers: not empty, not a comment, at least one cell, every cell a number
+    (a row of separators only, ;; or ,,, is no data line)."""
     line = line.strip()
     if not line or line.startswith("#"):
         return False
-    return all(_DATA_TOKEN.match(t) for t in re.split(r"[;\t\s]+", line) if t)
+    tokens = [t for t in re.split(r"[;\t\s]+", line) if t]
+    return bool(tokens) and all(cell_kind(t) in _DATA_LINE_CELLS for t in tokens)
 
 
 def read_numeric_table(path):
@@ -410,23 +433,24 @@ def read_numeric_table(path):
     name = os.path.basename(str(path))
     decimal = "."
     if block:
-        grid = [[c for c in re.split(r"[;\t]" if re.search(r"[;\t]", ln) else r"\s+", ln.strip())]
-                for ln in data]
+        grid = [re.split(r"[;\t]" if re.search(r"[;\t]", ln) else r"\s+", ln.strip()) for ln in data]
         try:
-            decimal, _ = check_columns(grid, one_group=True)
+            decimal = check_number_cells(
+                [(f"column {j + 1}", [r[j] for r in grid if j < len(r)])
+                 for j in range(max(len(r) for r in grid))])
         except TableError as exc:
             raise TableError(f"{name}: {exc}") from None
     sep = (";" if any(";" in ln for ln in data) else "\t" if block else
            "," if any("," in ln for ln in data) else " ")
     rows = []
     for n, line in enumerate(lines, start=1):
+        if re.fullmatch(r"[;,\t ]*", line.strip()):   # an empty line or a row of empty cells (;;)
+            continue
         if decimal == ",":
             parts = [p.replace(",", ".") for p in re.split(r"[;\t\s]+", line.strip()) if p]
         else:
             parts = [p for p in line.replace(";", ",").replace("\t", ",").replace(" ", ",")
                      .strip().split(",") if p]
-        if not parts:                             # an empty line or a row of empty cells (;;)
-            continue
         try:
             row = [float(p) for p in parts]
         except ValueError:
@@ -603,12 +627,29 @@ def has_word(name, words):
 TEMPERATURE_UNIT_WORDS = ("c", "k", "celsius", "kelvin")
 
 
+_FILLER_WORDS = ("in", "deg", "degree", "degrees", "grad")
+
+
+def _bracket_unit(name):
+    """The words inside the brackets of a name, one list per bracket, without filler words
+    such as deg and in: T_max [K] gives [["k"]], T (deg C) gives [["c"]]."""
+    return [[w for w in name_words(next(g for g in m.groups() if g is not None))
+             if w not in _FILLER_WORDS] for m in _BRACKET_PARTS.finditer(name)]
+
+
 def is_temperature_name(name):
-    """True for T_C, T_K, T (K), T [\u00b0C], T_anneal (\u00b0C), T_max_C: the letter t with a
-    temperature unit after it is a temperature, not a time. The lone column t stays a time. A
-    name with another time word or a time unit (t (h) at 500 C, Time t (min) 900C) is a time
-    that names the anneal temperature, and so is a unit that follows a number (t at 500 C)."""
-    found = name_words(unicodedata.normalize("NFKC", str(name)), numbers=True)
+    """True for T_C, T_K, T (K), T [\u00b0C], T_anneal (\u00b0C), T_min (\u00b0C), T_max_C: the
+    letter t with a temperature unit after it, or in brackets, is a temperature, not a time. The
+    lone column t stays a time. A name with another time word or a time unit (t (h) at 500 C, Time
+    t (min) 900C) is a time that names the anneal temperature, and so is a unit that follows a
+    number (t at 500 C). A temperature unit in brackets wins over a word such as min or max in the
+    name, unless another bracket holds a time unit."""
+    text = unicodedata.normalize("NFKC", str(name))
+    found = name_words(text, numbers=True)
+    brackets = _bracket_unit(text)
+    if "t" in found and not any(w in LAYER_T_WORDS and w != "t" for w in found):
+        if any(len(b) == 1 and b[0] in TEMPERATURE_UNIT_WORDS for b in brackets):
+            return not any(len(b) == 1 and b[0] in TIME_UNIT_WORDS for b in brackets)
     if any(w in LAYER_T_WORDS and w != "t" or w in TIME_UNIT_WORDS for w in found):
         return False
     return any(w == "t" and any(u in TEMPERATURE_UNIT_WORDS and not found[j - 1][0].isdigit()
@@ -674,65 +715,121 @@ def is_transformed(name):
     return any(m in low for m in _TRANSFORMED)
 
 
-def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=None,
-                         unreadable=None):
-    """(time column, width column) of a layer table with the column names `cols`, of which
-    `numeric` are numbers. A name given with --t-col or --w-col counts. Else the numeric
-    column whose name has a time word (or a width word) as a whole word; a name that holds a
-    power or a root (w^2, sqrt time) does not count. When that does not decide, a TableError
-    names the columns found and the options. text_cells maps a column name to (first text
-    cell, line number) for the message about a column with fitting name that is not numeric.
-    unreadable is the same for the cells that the worker cannot read as a number or a missing
-    mark: a column given by option is refused only when it is in there (without it, when it is
-    not numeric)."""
-    for given in (t_name, w_name):
-        if given and given not in cols:
-            raise TableError(f"column {given!r} not found; columns: {list(cols)}")
-    if t_name and t_name == w_name:
-        raise TableError(f"--t-col and --w-col name the same column {t_name!r}")
-    pool = [c for c in numeric if c not in (t_name, w_name)]
+_TEXT_ADVICE = ("the fit needs numbers only. Remove the row of units or other text and put the "
+                "unit in the column name")
 
-    def choose(given, words, label, option):
-        if given:
-            if given not in numeric and (unreadable is None or given in unreadable):
-                cell, line = ((text_cells if unreadable is None else unreadable) or {}).get(
-                    given, (None, None))
-                where = f" ({cell!r} in line {line})" if cell is not None else ""
-                raise TableError(f"column {given!r} contains text{where}; the fit needs numbers "
-                                 f"only. Remove the row of units or other text and put the "
-                                 f"unit in the column name")
-            return given
-        hits = [c for c in pool if has_word(c, words) and not is_temperature_name(c)]
-        plain = [c for c in hits if not is_transformed(c)]
+
+def _text_error(name, text):
+    cell, line = text
+    return TableError(f"column {name!r} contains text ({cell!r} in line {line}); {_TEXT_ADVICE}")
+
+
+def lookup_column(table, name):
+    """Index of the column that an option such as --t-col names. Spaces around the name are
+    ignored. TableError when there is no such column, when the name is written twice in the
+    header (the option cannot tell which one is meant) or when the column holds text."""
+    name = name.strip()
+    if name not in table.names:
+        raise TableError(f"column {name!r} not found; columns: {table.names}")
+    if table.raw.count(name) > 1:
+        raise TableError(f"column {name!r} occurs {table.raw.count(name)} times in the header, so "
+                         f"the option cannot tell which one is meant. Rename all but one")
+    j = table.names.index(name)
+    text = table.state(j)[1]
+    if text:
+        raise _text_error(name, text)
+    return j
+
+
+def pick_column(table, name=None, after=None, hint=None, skip=()):
+    """Index of the column called `name`; else of the first column whose name contains `hint`
+    (a numeric one; a column with text in it that fits the hint is a TableError); else of the
+    first numeric column with more than two numbers after column `after`, else the first one
+    before it. The columns in `skip` do not count. TableError when there is none."""
+    if name:
+        return lookup_column(table, name)
+    columns = [j for j in range(len(table.names)) if j not in skip]
+    if hint:
+        hits = [j for j in columns if hint in str(table.names[j]).lower()]
+        for j in hits:
+            if table.numeric(j):
+                return j
+        for j in hits:
+            if table.state(j)[1]:
+                raise _text_error(table.names[j], table.state(j)[1])
+    start = after + 1 if after is not None else 0
+    for j in list(range(start, len(table.names))) + list(range(max(start - 1, 0))):
+        if j not in skip and table.numeric(j) and table.state(j)[0] > 2:
+            return j
+    for j in list(range(start, len(table.names))) + list(range(max(start - 1, 0))):
+        if j not in skip and table.state(j)[1] and table.state(j)[0]:
+            raise _text_error(table.names[j], table.state(j)[1])      # numbers and text: name the cell
+    raise TableError(f"no numeric column found; columns: {table.names}")
+
+
+def choose_layer_columns(table, t_name=None, w_name=None):
+    """(time column, width column), as indices, of a layer table. A name given with --t-col or
+    --w-col counts. Else the numeric column whose name has a time word (or a width word) as a
+    whole word; a name that holds a power or a root (w^2, sqrt time) does not count and neither
+    does a temperature (T_C). When that does not decide, a TableError names the columns found
+    and the options."""
+    names = table.names
+    given = [lookup_column(table, n) if n else None for n in (t_name, w_name)]
+    if given[0] is not None and given[0] == given[1]:
+        raise TableError(f"--t-col and --w-col name the same column {t_name.strip()!r}")
+    pool = [j for j in range(len(names)) if table.numeric(j) and j not in given]
+
+    def choose(j_given, words, label, option):
+        if j_given is not None:
+            return j_given
+        hits = [j for j in pool if has_word(names[j], words) and not is_temperature_name(names[j])]
+        plain = [j for j in hits if not is_transformed(names[j])]
         if len(plain) > 1:
-            raise TableError(f"{label}: several columns fit ({', '.join(map(repr, plain))}); "
-                             f"columns found: {list(cols)}. Choose one with {option} NAME")
+            raise TableError(f"{label}: several columns fit ({', '.join(repr(names[j]) for j in plain)}); "
+                             f"columns found: {names}. Choose one with {option} NAME")
         if not plain and hits:
-            raise TableError(f"{label}: column {hits[0]!r} holds a power or a root, not the "
+            raise TableError(f"{label}: column {names[hits[0]]!r} holds a power or a root, not the "
                              f"measured value. Choose the columns with --t-col NAME --w-col NAME; "
-                             f"columns found: {list(cols)}")
+                             f"columns found: {names}")
         if not plain:
-            for c in cols:
-                if (c not in numeric and c not in (t_name, w_name) and has_word(c, words)
-                        and not is_temperature_name(c)):
-                    cell, line = (text_cells or {}).get(c, (None, None))
-                    where = f" ({cell!r} in line {line})" if cell is not None else ""
-                    raise TableError(f"column {c!r} contains text{where}; the fit needs numbers "
-                                     f"only. Remove the row of units or other text and put the "
-                                     f"unit in the column name")
+            for j, name in enumerate(names):
+                text = table.state(j)[1]
+                if text and j not in given and has_word(name, words) and not is_temperature_name(name):
+                    raise _text_error(name, text)
         return plain[0] if plain else None
 
-    t_col = choose(t_name, LAYER_T_WORDS, "time column", "--t-col")
-    w_col = choose(w_name, LAYER_W_WORDS, "width column", "--w-col")
+    t_col = choose(given[0], LAYER_T_WORDS, "time column", "--t-col")
+    w_col = choose(given[1], LAYER_W_WORDS, "width column", "--w-col")
     if t_col is not None and t_col == w_col:
-        raise TableError(f"column {t_col!r} fits both time and width; columns found: {list(cols)}. "
+        raise TableError(f"column {names[t_col]!r} fits both time and width; columns found: {names}. "
                          f"Choose them with --t-col NAME --w-col NAME")
-    if t_col is None or w_col is None:
-        what = "time or width" if t_col is None and w_col is None else ("time" if t_col is None else "width")
+    # A column that a name or an option names is believed. The other one is guessed only as the
+    # fits did before the names were read: the first column with a t in its name for the time,
+    # the first number column after the time for the width. A temperature column does not count,
+    # and a width alone does not tell which column is the time.
+    temps = {j for j in range(len(names)) if is_temperature_name(names[j])}
+    texts = {j for j in range(len(names)) if table.state(j)[1]}
+    what = "time"
+    try:
+        if t_col is None:
+            t_col = pick_column(table, hint="t", skip=temps | texts)
+            if t_col == w_col:                # the width alone does not tell which one is the time
+                raise TableError("no time")
+        what = "width"
+        if w_col is None:
+            w_col = pick_column(table, after=t_col, skip=temps | {t_col})
+        for j in (t_col, w_col):
+            if is_transformed(names[j]) and j not in given:
+                raise TableError(f"column {names[j]!r} holds a power or a root, not the measured "
+                                 f"value. Choose the columns with --t-col NAME --w-col NAME; "
+                                 f"columns found: {names}")
+    except TableError:
+        if what == "time" and w_col is None:
+            what = "time or width"
         raise TableError(
-            f"cannot tell which column is the {what}; columns found: {list(cols)}. Choose them "
+            f"cannot tell which column is the {what}; columns found: {names}. Choose them "
             f"with --t-col NAME --w-col NAME (names that count as time: {', '.join(LAYER_T_WORDS)}; "
-            f"as width: {', '.join(LAYER_W_WORDS)})")
+            f"as width: {', '.join(LAYER_W_WORDS)})") from None
     return t_col, w_col
 
 
@@ -743,22 +840,28 @@ def is_x_name(name):
     return "x" in found and all(w == "x" or w == "in" or w in LENGTH_UNIT_WORDS for w in found)
 
 
-def choose_x_column(cols, numeric, name=None):
-    """The position column of a profile: the one given, else the numeric column whose name
-    has a position word as a whole word or is x (alone or with a length unit), else the one
-    whose name contains "pos" (xpos, Messposition; not composition), else None (the caller takes the first
-    numeric column). Several fitting names: TableError with the option --x-col."""
+def choose_x_column(table, name=None):
+    """Index of the position column of a profile: the one given, else the numeric column whose
+    name has a position word as a whole word or is x (alone or with a length unit), else the one
+    whose name contains "pos" (xpos, Messposition; not composition), else None (the caller takes
+    the first numeric column). Several fitting names: TableError with the option --x-col."""
+    names = table.names
     if name:
-        if name not in cols:
-            raise TableError(f"column {name!r} not found; columns: {list(cols)}")
-        return name
-    for hits in ([c for c in numeric if has_word(c, PROFILE_X_WORDS) or is_x_name(c)],
-                 [c for c in numeric if "pos" in str(c).lower() and "compos" not in str(c).lower()]):
+        return lookup_column(table, name)
+    numeric = [j for j in range(len(names)) if table.numeric(j)]
+    for hits in ([j for j in numeric if has_word(names[j], PROFILE_X_WORDS) or is_x_name(names[j])],
+                 [j for j in numeric if "pos" in str(names[j]).lower()
+                  and "compos" not in str(names[j]).lower()]):
         if len(hits) > 1:
-            raise TableError(f"position column: several columns fit ({', '.join(map(repr, hits))}); "
-                             f"columns found: {list(cols)}. Choose one with --x-col NAME")
+            raise TableError(f"position column: several columns fit "
+                             f"({', '.join(repr(names[j]) for j in hits)}); columns found: {names}. "
+                             f"Choose one with --x-col NAME")
         if hits:
             return hits[0]
+    for j, label in enumerate(names):                # a position column with text in it
+        text = table.state(j)[1]
+        if text and (has_word(label, PROFILE_X_WORDS) or is_x_name(label)):
+            raise _text_error(label, text)
     return None
 
 
@@ -809,44 +912,43 @@ def check_layer_times(times, name="time"):
                          f"anneal time above 0")
 
 
+Plan = collections.namedtuple("Plan", "names index decimal units")
+
+
+def plan_fit(method, table, params):
+    """Which columns a fit of `method` takes from the Table, and what it needs to read them.
+    One function for the check before the run (main.py, CSV) and for the worker (CSV and XLSX).
+    params holds the options (x_col, c_col, t_col, w_col, T_col, D_col, unit_t, unit_w, as
+    given or None). Returns a Plan: the two column names, their indices, the decimal sign of
+    their numbers and, for a layer fit, the units ((unit, source) of time and width). Raises
+    TableError for a table that cannot be read without guessing."""
+    units = None
+    if method in ("erf", "matano"):
+        a = choose_x_column(table, params.get("x_col"))
+        if a is None:
+            a = pick_column(table)
+        b = pick_column(table, params.get("c_col"), after=a)
+    elif method == "layer":
+        a, b = choose_layer_columns(table, params.get("t_col"), params.get("w_col"))
+        units = layer_units(params, table.names[a], table.names[b])
+    else:
+        a = pick_column(table, params.get("T_col"), hint="t")
+        b = pick_column(table, params.get("D_col"), after=a)
+    if a == b:
+        raise TableError(f"{table.source}: only one column fits, {table.names[a]!r}; the fit needs "
+                         f"two. Columns found: {table.names}")
+    try:
+        decimal = check_number_cells([(f"column '{table.names[j]}'", table.columns[j]) for j in (a, b)],
+                                     one_group=table.sep != ",", sep=table.sep)
+        if method == "layer":                      # the rows that the fit uses: both cells numbers
+            pairs = [(read_number(t), read_number(w)) for t, w in zip(table.columns[a], table.columns[b])]
+            check_layer_times([t for t, w in pairs if math.isfinite(t) and math.isfinite(w)],
+                              table.names[a])
+    except TableError as exc:
+        raise TableError(f"{table.source}: {exc}") from None
+    return Plan((table.names[a], table.names[b]), (a, b), decimal, units)
+
+
 def check_layer_table(text, sep, params):
-    """Before the run: the columns, units and times of a layer table given as CSV text (see
-    read_table_text). Raises TableError as the worker would, so that main.py can stop with
-    exit code 2 before a run folder exists."""
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
-    rows, lines = [], []
-    for r in reader:
-        if r:
-            rows.append(r)
-            lines.append(reader.line_num)
-    if not rows:
-        return
-    names = [c.strip() for c in rows[0]]
-    numeric_idx = numeric_columns(rows[1:])
-    numeric = [names[j] for j in sorted(numeric_idx) if j < len(names)]
-    text_cells, unreadable = {}, {}
-    for j, name in enumerate(names):
-        if j in numeric_idx:
-            continue
-        for r, line in zip(rows[1:], lines[1:]):
-            cell = r[j].strip() if j < len(r) else ""
-            if cell and cell.lower() not in _MISSING and not _cell_kind(cell):
-                text_cells.setdefault(name, (cell, line))
-                if not is_number_cell(cell):
-                    unreadable[name] = (cell, line)
-                    break
-    for option, given in (("t-col", params.get("t_col")), ("w-col", params.get("w_col"))):
-        if given and names.count(given) > 1:
-            raise TableError(f"column {given!r} occurs {names.count(given)} times in the header, "
-                             f"so --{option} cannot tell which one is meant. Rename all but one")
-    t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"),
-                                        text_cells, unreadable)
-    layer_units(params, t_col, w_col)
-    j = names.index(t_col)
-    times = []
-    for r in rows[1:]:
-        try:
-            times.append(float(r[j]))
-        except (IndexError, ValueError):
-            pass
-    check_layer_times(times, t_col)
+    """The check of plan_fit for a layer table given as CSV text with the separator `sep`."""
+    plan_fit("layer", _parse_table(text, sep, "table"), params)

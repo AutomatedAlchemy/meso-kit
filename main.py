@@ -174,7 +174,7 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   A CSV (`--init` file or `diffusion fit` table) may use `;` or a tab with decimal commas; the
   line on stderr names the separator and decimal sign found. A table that mixes decimal signs,
   has thousands separators (also `1.000` next to whole numbers such as 800) or uses the comma
-  as separator and decimal sign is refused, exit 2.
+  as separator and decimal sign is refused, exit 2, when it happens in a column the fit uses.
 - `diffusion` reports three steps, each with its time in s (result.json `values`, the
   printed summary and the note of the check `stable`), in the order they happen:
   `first_nonmonotone_step`/`_t`, the first step at which a start that was monotone is no
@@ -213,7 +213,8 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
     `--t-col NAME --w-col NAME`. Spaces around header names are ignored. Two names that differ
     only in those spaces stop the fit with exit 2. A column given with `--t-col` or `--w-col` that
     holds text (other than a missing mark such as n.d. or NULL) stops it too, and so does a
-    name written twice in the header (`time,width,width`): ask the user to rename one.
+    name written twice in the header (`time,width,width`; every fit, also `--x-col`): ask the
+    user to rename one.
   - `--unit-t s|min|h|d` (default s, seconds) and `--unit-w um|nm|mm|m` (default um). Ask the user
     for the units when the table does not name them: minutes read as seconds give a k 60 times too
     large. A unit in the column name that contradicts the option or the default stops the fit.
@@ -594,20 +595,16 @@ def cmd_fit(args):
     for opt in ("x_col", "c_col", "t_col", "w_col", "T_col", "D_col"):
         if getattr(args, opt) is not None:           # the worker ignores spaces around header names
             setattr(args, opt, getattr(args, opt).strip())
-    if not mx.is_excel_file(data):
+    if not mx.is_excel_file(data):                   # an XLSX sheet is read in the worker
         try:
-            text, sep, decimal = mx.read_table_text(data)
+            table = mx.read_table(data)
+            plan = mx.plan_fit(args.method, table, {
+                opt: getattr(args, opt) for opt in ("x_col", "c_col", "t_col", "w_col", "T_col",
+                                                    "D_col", "unit_t", "unit_w")})
         except mx.TableError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
-        print(mx.table_format_line(data.name, sep, decimal), file=sys.stderr)
-        if args.method == "layer":
-            try:
-                mx.check_layer_table(text, sep, {"t_col": args.t_col, "w_col": args.w_col,
-                                                 "unit_t": args.unit_t, "unit_w": args.unit_w})
-            except mx.TableError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 2
+        print(mx.table_format_line(data.name, table.sep, plan.decimal), file=sys.stderr)
     try:
         times = [mx.parse_time(t) for t in (args.time or [])]
         temps = [mx.parse_temperature(t) for t in (args.temperature or [])]

@@ -14,7 +14,6 @@ Formulas
 """
 from __future__ import annotations
 
-import io
 import math
 import os
 import re
@@ -38,7 +37,8 @@ R_GAS = 8.314462618  # J/(mol K)
 
 def read_tables(path, sheets=None):
     """{sheet name: DataFrame}. CSV gives one table named after the file (separator ';',
-    tab or ',', decimal comma allowed with ';' and tab, see meso_expr.read_table_text).
+    tab or ',', decimal comma allowed with ';' and tab, see meso_expr.read_table); its cells
+    stay text, xy() reads them.
     sheets: None (first sheet), a list of names, or ["all"]."""
     import pandas as pd
 
@@ -60,9 +60,10 @@ def read_tables(path, sheets=None):
                 for name in wanted}
     if sheets and list(sheets) not in (["all"],):
         raise ValueError("--sheet only applies to XLSX files")
-    text, sep, _ = mx.read_table_text(path)
-    table = pd.read_csv(io.StringIO(text), sep=sep, na_values=mx.missing_marks())
-    return {os.path.splitext(os.path.basename(path))[0]: _strip_header(table, os.path.basename(path))}
+    table = mx.read_table(path)
+    df = pd.DataFrame(dict(zip(table.names, table.columns)))
+    df.attrs.update(lines=table.lines, sep=table.sep, source=table.source)
+    return {os.path.splitext(os.path.basename(path))[0]: df}
 
 
 def _strip_header(df, source):
@@ -70,70 +71,36 @@ def _strip_header(df, source):
     like are compared without them. Two names that become equal are a TableError."""
     mx.check_header_names(list(df.columns), source)
     df.columns = [c.strip() if isinstance(c, str) else c for c in df.columns]
+    df.attrs["source"] = source
     return df
 
 
 def pick_column(df, name, after=None, hint=None):
-    """The column called name; or, without a name, the first column whose name contains
-    hint, else the first numeric column after `after`, else the first one before it."""
-    cols = list(df.columns)
-    if name:
-        if name not in cols:
-            raise ValueError(f"column {name!r} not found; columns: {cols}")
-        return name
-    if hint:
-        for col in cols:
-            if hint in str(col).lower():
-                return col
-    start = cols.index(after) + 1 if after in cols else 0
-    for col in cols[start:] + cols[:max(start - 1, 0)]:
-        if _is_number_column(df[col]) and df[col].notna().sum() > 2:
-            return col
-    raise ValueError(f"no numeric column found; columns: {cols}")
-
-
-def _is_number_column(series):
-    from pandas.api import types
-    return types.is_numeric_dtype(series.dtype) and not types.is_bool_dtype(series.dtype)
-
-
-def _numeric_columns(df):
-    return [c for c in df.columns if _is_number_column(df[c]) and df[c].notna().any()]
+    """The name of the column called name; or, without a name, see meso_expr.pick_column."""
+    table = mx.Table.from_frame(df)
+    after = table.names.index(after) if after in table.names else None
+    return table.names[mx.pick_column(table, name, after, hint)]
 
 
 def pick_layer_columns(df, t_name=None, w_name=None):
     """(time column, width column) of a layer table, see meso_expr.choose_layer_columns."""
-    return mx.choose_layer_columns(list(df.columns), _numeric_columns(df), t_name, w_name,
-                                   _text_cells(df), _text_cells(df, unreadable=True))
-
-
-def _text_cells(df, unreadable=False):
-    """{column name: (first cell that is text, its line in the file)} for the columns that
-    are not numbers. The line counts the header as line 1. With unreadable, only a cell that
-    xy() cannot turn into a number counts (numbers stored as text, '2', do not)."""
-    found = {}
-    numeric = set(_numeric_columns(df))
-    for col in df.columns:
-        if col in numeric:
-            continue
-        for i, value in enumerate(df[col]):
-            if isinstance(value, str) and value.strip() and not (
-                    unreadable and mx.is_number_cell(value)):
-                found[col] = (value.strip(), i + 2)
-                break
-    return found
+    table = mx.Table.from_frame(df)
+    return tuple(table.names[j] for j in mx.choose_layer_columns(table, t_name, w_name))
 
 
 def pick_x_column(df, name=None):
     """The position column of a profile: the one given, else the one whose name has a
     position word as a whole word, else the first numeric column."""
-    found = mx.choose_x_column(list(df.columns), _numeric_columns(df), name)
-    return found if found is not None else pick_column(df, None)
+    table = mx.Table.from_frame(df)
+    found = mx.choose_x_column(table, name)
+    return table.names[found] if found is not None else pick_column(df, None)
 
 
 def _as_floats(column):
-    """A column as floats; in a text column the cells are read as mx.is_number_cell expects."""
-    if _is_number_column(column):
+    """A column as floats. A text column (CSV, or XLSX cells stored as text) is read cell by
+    cell as mx.read_number says."""
+    from pandas.api import types
+    if types.is_numeric_dtype(column.dtype) and not types.is_bool_dtype(column.dtype):
         return np.asarray(column, dtype=float)
     return np.array([mx.read_number(v) for v in column], dtype=float)
 
@@ -145,6 +112,11 @@ def xy(df, x_col, y_col):
     x, y = x[ok], y[ok]
     order = np.argsort(x, kind="stable")
     return x[order], y[order]
+
+
+def _plan(method, params, df):
+    """mx.plan_fit for the DataFrame df of a sheet or CSV file: the columns and units."""
+    return mx.plan_fit(method, mx.Table.from_frame(df), params)
 
 
 def wt_to_at(w_pct, base, solute):
@@ -443,8 +415,7 @@ def run(params, data_path, outdir="."):
 
 
 def _profile(params, df):
-    x_col = pick_x_column(df, params.get("x_col"))
-    c_col = pick_column(df, params.get("c_col"), after=x_col)
+    x_col, c_col = _plan("erf", params, df).names
     x, c_raw = xy(df, x_col, c_col)
     x = x * mx.LENGTH_UNITS[params.get("unit_x") or "m"]
     c = c_raw
@@ -567,15 +538,20 @@ def _run_matano(params, data_path, outdir):
     return values, checks, outputs
 
 
+def _layer_data(params, df):
+    """(t in s, w in m, time column, width column, (unit, source) of both) of a layer table."""
+    plan = _plan("layer", params, df)
+    t_col, w_col = plan.names
+    (unit_t, src_t), (unit_w, src_w) = plan.units
+    t, w = xy(df, t_col, w_col)
+    return (t * mx.parse_time("1" + unit_t), w * mx.LENGTH_UNITS[unit_w], t_col, w_col,
+            plan.units)
+
+
 def _run_layer(params, data_path, outdir):
     tables = read_tables(data_path, params.get("sheet"))
     name, df = next(iter(tables.items()))
-    t_col, w_col = pick_layer_columns(df, params.get("t_col"), params.get("w_col"))
-    (unit_t, src_t), (unit_w, src_w) = mx.layer_units(params, t_col, w_col)
-    t, w = xy(df, t_col, w_col)
-    mx.check_layer_times(t, t_col)
-    t = t * mx.parse_time("1" + unit_t)
-    w = w * mx.LENGTH_UNITS[unit_w]
+    t, w, t_col, w_col, ((unit_t, src_t), (unit_w, src_w)) = _layer_data(params, df)
     fit = fit_layer(t, w, params.get("dx_cu"))
     values = dict(fit, sheet=name, t_col=t_col, w_col=w_col, unit_t=unit_t, unit_t_source=src_t,
                   unit_w=unit_w, unit_w_source=src_w)
@@ -607,14 +583,19 @@ def _run_layer(params, data_path, outdir):
     return values, checks, {"table": "layer_table.csv", "plot": "fit.png"}
 
 
-def _run_arrhenius(params, data_path, outdir):
-    tables = read_tables(data_path, params.get("sheet"))
-    name, df = next(iter(tables.items()))
-    t_col = pick_column(df, params.get("T_col"), hint="t")
-    d_col = pick_column(df, params.get("D_col"), after=t_col)
+def _arrhenius_data(params, df):
+    """(T in K, D, temperature column, D column) of an Arrhenius table."""
+    t_col, d_col = _plan("arrhenius", params, df).names
     T, D = xy(df, t_col, d_col)
     if (params.get("unit_T") or "K") == "C":
         T = T + 273.15
+    return T, D, t_col, d_col
+
+
+def _run_arrhenius(params, data_path, outdir):
+    tables = read_tables(data_path, params.get("sheet"))
+    name, df = next(iter(tables.items()))
+    T, D, t_col, d_col = _arrhenius_data(params, df)
     fit = fit_arrhenius(T, D)
     values = dict(fit, sheet=name, T_col=t_col, D_col=d_col)
     checks = [mc.spec("Q_positive", fit["Q_kJ_mol"], unit="kJ/mol", lo=0.0),
