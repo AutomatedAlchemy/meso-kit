@@ -118,6 +118,8 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   be read without guessing (`TableError`). `check_columns` looks only at columns in which every
   cell is a number. `--init` takes separator and decimal sign from its lines of numbers only;
   after its first row of numbers a line that is neither empty, a `#` comment nor a row is refused.
+  The fits ignore spaces around header names; two names that differ only in those spaces are
+  refused (`check_header_names`), empty header cells and names written exactly alike are not.
   XLSX numbers are read by pandas as they are.
 - `diffusion fit --method layer`: time and width columns are found by whole words in the name
   (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and

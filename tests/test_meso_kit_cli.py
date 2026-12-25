@@ -578,6 +578,34 @@ def test_layer_fit_two_header_names_equal_after_stripping_stop_with_exit_2(env, 
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
+@pytest.mark.parametrize("sep", [";", ","])
+def test_fit_header_and_rows_ending_in_empty_cells_are_fitted(env, tmp_path, sep):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    from math import erfc, sqrt
+    tail = sep * 2
+    rows = "".join(f"{x}{sep}{0.5 * erfc(x * 1e-6 / (2 * sqrt(1e-14 * 3600)))}{tail}\n"
+                   for x in range(0, 40, 2))
+    profile = tmp_path / "profile.csv"
+    profile.write_text(f"x{sep}c{tail}\n" + rows)
+    ok = cli(env, "diffusion", "fit", str(profile), "--method", "erf", "--unit-x", "um",
+             "--time", "1h", check=0)
+    assert "have the same name" not in ok.stderr
+    layer = tmp_path / "layer.csv"
+    layer.write_text(f"time{sep}width{tail}\n2{sep}8.7{tail}\n5{sep}13.0{tail}\n12{sep}21.2{tail}\n")
+    ok = cli(env, "diffusion", "fit", str(layer), "--method", "layer", check=0)
+    assert "time = 'time'" in ok.stdout
+
+
+@pytest.mark.parametrize("extra", ["note,note", "err,err"])
+def test_layer_fit_columns_with_the_same_name_that_the_fit_does_not_use_still_fit(env, tmp_path, extra):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text(f"time,width,{extra}\n2,8.7,1,2\n5,13.0,1,2\n12,21.2,1,2\n")
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=0)
+    assert "time = 'time'" in ok.stdout
+
+
 @pytest.mark.parametrize("body, line", [
     ("sep=;\ntime;width\nmin;um\n2;8.7\n5;13.0\n12;21.2\n", 3),
     ("time;width\n\n2;8,7\n\nmin;9,0\n5;13,0\n12;21,2\n", 5),

@@ -208,7 +208,8 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
     `thickness`, `dicke`, `breite` and a few more), with a unit allowed (`Zeit_min`, `Dicke (um)`).
     If that does not decide, the fit stops and names the columns (exit 2 for a CSV; an XLSX table
     fails in the run with the same message, exit 1 and a failed run folder). Then give
-    `--t-col NAME --w-col NAME`.
+    `--t-col NAME --w-col NAME`. Spaces around header names are ignored. Two names that differ
+    only in those spaces stop the fit with exit 2.
   - `--unit-t s|min|h|d` (default s, seconds) and `--unit-w um|nm|mm|m` (default um). Ask the user
     for the units when the table does not name them: minutes read as seconds give a k 60 times too
     large. A unit in the column name that contradicts the option or the default stops the fit.

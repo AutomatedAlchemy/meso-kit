@@ -136,7 +136,10 @@ column and the first cell, and exit code 2:
 - decimal commas mixed with decimal points,
 - thousands separators (`1.234,5`, `1.234.567`, `1 234`),
 - a column of whole numbers of three digits with cells such as `1.000` among them (with `;`
-  or a tab as separator). It may mean 1000 or 1.0. Write 1000.
+  or a tab as separator). It may mean 1000 or 1.0. Write 1000,
+- two header names that differ only in the spaces around them (`time` and ` time`). The fits
+  ignore those spaces, also in `--t-col` and the like. Empty header cells (`x;c;;`) and names
+  that are written exactly alike are not refused.
 
 Write such a table again with `;` as separator, one decimal sign and no thousands separators.
 A CSV with a decimal comma needs `;` or a tab as separator. In a `--init` file without `;` and

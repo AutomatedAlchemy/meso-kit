@@ -257,15 +257,20 @@ def check_text_in_number_columns(rows, names=None, lines=None):
 
 
 def check_header_names(names, source):
-    """Raises a TableError when two header names are the same once the spaces around them are
-    removed (the fits ignore those spaces). `source` is the file name for the message."""
+    """Raises a TableError when two header names are written differently but are the same once
+    the spaces around them are removed (the fits ignore those spaces). Empty names (the empty
+    cells that follow the data in an Excel export) and names that are written exactly alike
+    (pandas numbers them note, note.1) are left alone. `source` is the file name for the
+    message."""
     seen = {}
     for raw in names:
         key = raw.strip() if isinstance(raw, str) else raw
-        if key in seen:
+        if key == "" or key != key:                    # an empty cell, or a missing name (nan)
+            continue
+        if key in seen and seen[key] != raw:
             raise TableError(f"{source}: the columns {seen[key]!r} and {raw!r} have the same name "
                              f"without the spaces around it; rename one of them")
-        seen[key] = raw
+        seen.setdefault(key, raw)
 
 
 def sep_name(sep):

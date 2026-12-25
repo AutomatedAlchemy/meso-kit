@@ -408,6 +408,23 @@ def test_two_header_names_that_are_equal_after_stripping_are_refused(tmp_path):
         mx.read_table_text(path)
 
 
+def test_header_names_empty_or_exactly_equal_are_not_refused():
+    mx.check_header_names(["x", "c", "", ""], "t.csv")
+    mx.check_header_names(["x", " ", ""], "t.csv")
+    mx.check_header_names(["time", "width", "note", "note"], "t.csv")
+    mx.check_header_names(["time", "width", float("nan"), float("nan")], "t.csv")
+    with pytest.raises(mx.TableError, match="the columns 'note' and ' note'"):
+        mx.check_header_names(["time", "note", "note", " note"], "t.csv")
+
+
+def test_xlsx_style_header_with_unnamed_columns_is_read(tmp_path):
+    pytest.importorskip("pandas")
+    path = tmp_path / "e.csv"
+    path.write_text("x;c;;\n0;1;;\n1;0.5;;\n", encoding="utf-8")
+    (_, df), = mf.read_tables(path).items()
+    assert list(df.columns[:2]) == ["x", "c"]
+
+
 def test_run_layer_from_csv_with_units_in_the_names(tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("matplotlib")
