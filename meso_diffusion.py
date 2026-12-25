@@ -83,7 +83,8 @@ def initial_profile(init, x, c_left=1.0, c_right=0.0, slab_width=None, data=None
 
 def read_profile_file(path):
     """Two numeric columns (x in m, c) or one column (c per grid point); comma,
-    semicolon, tab or space separated; lines that are not numbers are skipped."""
+    semicolon, tab or space separated. Header lines, comments and empty lines are skipped; a
+    line with text after the first row of numbers is a TableError."""
     rows = mx.read_numeric_rows(path)
     width = min(len(r) for r in rows)
     arr = np.array([r[:width] for r in rows])

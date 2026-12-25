@@ -499,6 +499,27 @@ def test_a_bad_cell_in_the_measured_column_does_not_make_another_column_take_its
         mx.plan_fit(method, _table(text), {})
 
 
+def test_a_column_of_place_names_does_not_stop_a_profile_fit():
+    assert mx.plan_fit("erf", _table("z_um,c,Ort\n0,1,Lab A\n1,0.5,Lab A\n2,0,Lab A\n"), {}).names == ("z_um", "c")
+    with pytest.raises(mx.TableError, match="column 'Position' contains text"):    # positions with a unit
+        mx.plan_fit("erf", _table("Nr,Position,c\n1,1 mm,1\n2,2 mm,0.5\n3,3 mm,0\n"), {})
+
+
+@pytest.mark.parametrize("header", ["x,c\t", "\tx,c"])
+def test_a_tab_at_the_edge_of_a_header_with_commas_is_no_separator(tmp_path, header):
+    path = tmp_path / "p.csv"
+    path.write_text(f"{header}\n0,1\n1,0.5\n2,0\n", encoding="utf-8")
+    table = mx.read_table(path)
+    assert table.sep == "," and mx.plan_fit("erf", table, {}).names == ("x", "c")
+
+
+@pytest.mark.parametrize("text", ["\tx\tc\n1\t0\t1\n2\t1\t0\n", "\tc\n0\t1\n1\t0\n"])
+def test_a_header_with_an_empty_first_cell_is_still_tab_separated(tmp_path, text):
+    path = tmp_path / "p.csv"
+    path.write_text(text, encoding="utf-8")
+    assert mx.read_table(path).sep == "\t"
+
+
 def test_a_name_column_after_the_position_still_lets_an_earlier_number_column_count():
     plan = mx.plan_fit("erf", _table("c,x,sample\n1,0,S1\n0.8,1,S1\n0.3,2,S1\n0,3,S1\n"), {})
     assert plan.names == ("x", "c")

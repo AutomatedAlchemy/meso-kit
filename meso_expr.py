@@ -413,7 +413,7 @@ def is_excel_file(path):
 
 def read_table(path):
     """The Table of a CSV file. The separator is ';' if the first line has one, else a tab if
-    it has one, else ','. With ';' or a tab the numbers may have a decimal comma. A UTF-8 byte
+    it has one (one at the edge of a line with commas does not count), else ','. With ';' or a tab the numbers may have a decimal comma. A UTF-8 byte
     order mark, Windows line ends and a first line `sep=;` as some Excel exports write it are
     accepted. Raises TableError for a file that is not UTF-8, empty or ragged. Which numbers
     can be read is decided for the columns that a fit uses (plan_fit), not here."""
@@ -425,7 +425,8 @@ def read_table(path):
     except UnicodeDecodeError:
         raise TableError(f"{name} is not UTF-8 text; save it as 'CSV UTF-8'") from None
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
-    sep = ";" if ";" in first else "\t" if "\t" in first else ","
+    tab = "\t" in first and ("\t" in first.strip() or "," not in first)   # `x,c<TAB>` has commas
+    sep = ";" if ";" in first else "\t" if tab else ","
     forced = re.match(r"sep=(.)[ \t]*\r?\n", text)
     if forced:                                    # a first line `sep=;` as some Excel exports write
         text = "\n" + text[forced.end():]          # a blank line keeps the line numbers of the file
@@ -955,9 +956,10 @@ def choose_x_column(table, name=None):
                              f"Choose one with --x-col NAME")
         if hits:
             return hits[0]
-    for j, label in enumerate(names):                # a position column with text in it
-        text = table.state(j)[1]
-        if text and (has_word(label, PROFILE_X_WORDS) or is_x_name(label)):
+    for j, label in enumerate(names):                # a position column with text in it, not a
+        text = table.state(j)[1]                     # column of names (Ort: Lab A) next to the data
+        if (text and (has_word(label, PROFILE_X_WORDS) or is_x_name(label))
+                and (len(numeric) < 2 or _holds_numbers_and_text(table, j))):
             raise _text_error(label, text)
     return None
 
