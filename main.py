@@ -215,6 +215,9 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   - `--unit-t s|min|h|d` (default s, seconds) and `--unit-w um|nm|mm|m` (default um). Ask the user
     for the units when the table does not name them: minutes read as seconds give a k 60 times too
     large. A unit in the column name that contradicts the option or the default stops the fit.
+    So does a unit that the kit does not know (`thickness_cm`, `time (ms)`, `width_pm`,
+    `t [weeks]`, also with `--unit-t` or `--unit-w`): tell the user to convert the column to
+    s, min, h, d or m, mm, um, nm, or to rename it.
     The output names the columns and units used.
   - `--dx-cu` is the mole-fraction difference, a fraction above 0 and up to 1 (0.25, not 25). With
     it the fit also gives D = k/(24 dx_Cu), valid only for an A2B/AB/AB2 couple with a linear

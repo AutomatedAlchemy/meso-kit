@@ -349,6 +349,75 @@ def test_written_out_unit_that_contradicts_the_option_stops():
         mx.layer_units({"unit_t": "s"}, "time", "Dicke in Millimeter")
 
 
+@pytest.mark.parametrize("name, unit", [
+    ("thickness_cm", "cm"), ("thickness (cm)", "cm"), ("Dicke [cm]", "cm"), ("width_pm", "pm"),
+    ("width [pm]", "pm"), ("thickness_km", "km"), ("thickness_dm", "dm"), ("layer_inch", "inch"),
+    ("width (inches)", "inches"), ("width [in]", "in"), ("thickness (in)", "in"),
+    ("thickness_mil", "mil"), ("thickness_angstrom", "angstrom"), ("thickness (\u00c5)", "\u00e5"),
+    ("thickness [A\u030a]", "\u00e5"), ("thickness (\u212b)", "\u00e5"), ("Dicke_in_cm", "cm"),
+    ("Schichtdicke (Zoll)", "zoll"), ("w_cm", "cm"), ("thickness/cm", "cm"),
+    ("width, in centimetres", "centimetres"), ("thickness cm", "cm")])
+def test_layer_width_column_with_a_length_unit_the_kit_does_not_know_stops(name, unit):
+    with pytest.raises(mx.TableError) as err:
+        mx.layer_units({}, "time", name)
+    text = str(err.value)
+    assert f"column {name!r} is in {unit}" in text and "Convert the column" in text
+    assert "m, mm, um, nm" in text and "rename" in text
+    with pytest.raises(mx.TableError, match="--unit-w is mm"):          # the option contradicts it
+        mx.layer_units({"unit_w": "mm"}, "time", name)
+
+
+@pytest.mark.parametrize("name, unit", [
+    ("time (ms)", "ms"), ("time_ms", "ms"), ("t [weeks]", "weeks"), ("Zeit_Wochen", "wochen"),
+    ("time_year", "year"), ("time (years)", "years"), ("time_months", "months"),
+    ("t (us)", "us"), ("t [\u00b5s]", "\u03bcs"), ("t [\u03bcs]", "\u03bcs"),
+    ("t_ns", "ns"), ("t_ps", "ps"), ("t_fs", "fs"), ("Zeit [Jahre]", "jahre"),
+    ("time_microseconds", "microseconds"), ("duration_week", "week"), ("t (y)", "y"),
+    ("time (mo)", "mo"), ("time in weeks", "weeks"), ("t_wk", "wk"), ("Dauer_Monate", "monate")])
+def test_layer_time_column_with_a_time_unit_the_kit_does_not_know_stops(name, unit):
+    for options in ({}, {"unit_t": "h"}):
+        with pytest.raises(mx.TableError) as err:
+            mx.layer_units(options, name, "thickness_um")
+        text = str(err.value)
+        assert f"column {name!r} is in {unit}" in text and "Convert the column" in text
+        assert "s, min, h, d" in text and "rename" in text
+        assert ("--unit-t is h" in text) == bool(options)
+
+
+@pytest.mark.parametrize("t_name, w_name", [
+    ("Zeit_min", "Dicke (um)"), ("time (h)", "thickness_nm"), ("t [s]", "w [mm]"),
+    ("time_s", "thickness_m"), ("Zeit in Sekunden", "Dicke in Millimeter"),
+    ("time", "thickness"), ("t [d]", "width (micron)"),
+    ("time_min", "min thickness"), ("time", "thickness_min"), ("time", "thickness_minimum"),
+    ("time_min", "width in um"), ("time in min", "layer in nm"), ("t_inx", "width_pmax"),
+    ("time_milestone", "width_milled"), ("time", "thickness_cmd"), ("ms_time", "cm_width"),
+    ("time (m)", "width"), ("time_ms_raw_s", "width_um"), ("time_weeksum", "width_in_um"),
+    ("t [s]", "width (in um)")])
+def test_layer_names_without_an_unknown_unit_or_in_doubt_keep_the_old_behaviour(t_name, w_name):
+    t_unit = mx.column_unit(t_name, mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) or "s"
+    w_unit = mx.column_unit(w_name, mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) or "um"
+    (ut, _), (uw, _) = mx.layer_units({"unit_t": t_unit, "unit_w": w_unit}, t_name, w_name)
+    assert (ut, uw) == (t_unit, w_unit)
+
+
+def test_layer_only_the_used_column_counts_for_an_unknown_unit():
+    df = _frame(time=[1, 2, 3], thickness_um=[4, 5, 6], other_cm=[7, 8, 9], note_ms=[1, 1, 1])
+    t_col, w_col = mf.pick_layer_columns(df)
+    assert mx.layer_units({}, t_col, w_col)[1][0] == "um"
+    text = "time,thickness_um,other_cm,note_ms\n1,4,7,1\n2,5,8,1\n3,6,9,1\n"
+    mx.check_layer_table(text, ",", {})
+    with pytest.raises(mx.TableError, match="'time_ms' is in ms"):
+        mx.check_layer_table("time_ms,thickness_um\n1,4\n2,5\n3,6\n", ",", {})
+
+
+def test_layer_worker_stops_for_an_unknown_unit_before_it_fits(tmp_path):
+    pytest.importorskip("pandas")
+    path = tmp_path / "layer.csv"
+    path.write_text("time (weeks),thickness_um\n1,4\n2,5\n3,6\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="column 'time \\(weeks\\)' is in weeks"):
+        mf.run({"method": "layer"}, str(path), str(tmp_path))
+
+
 def test_layer_unit_contradiction_stops():
     params = {}
     with pytest.raises(ValueError, match="is in min, but --unit-t is s \\(the default\\)"):

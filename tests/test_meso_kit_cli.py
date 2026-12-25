@@ -524,6 +524,23 @@ def test_layer_fit_unit_in_the_column_name_contradicting_the_default_stops(env, 
     assert "'Zeit_min' in min (--unit-t)" in ok.stdout
 
 
+@pytest.mark.parametrize("header, unit, extra", [
+    ("time,thickness_cm", "cm", []), ("time,width_pm", "pm", []), ("time (ms),thickness_um", "ms", []),
+    ("t [weeks],thickness_um", "weeks", ["--unit-t", "h"]),
+    ("time,thickness_cm", "cm", ["--unit-w", "mm"]),
+    ("time,thickness [in]", "in", [])])
+def test_layer_fit_unit_the_kit_does_not_know_stops_before_a_run(env, tmp_path, header, unit, extra):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text(f"{header}\n2,8.7\n5,13.0\n12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", *extra, check=2)
+    out = proc.stderr
+    name = next(c for c in header.split(",") if unit in c)
+    assert f"column '{name}' is in {unit}" in out and "Convert the column" in out
+    assert "Traceback" not in out
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
 def test_layer_fit_does_not_take_a_temperature_column_as_the_time(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"

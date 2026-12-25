@@ -203,6 +203,15 @@ Columns and units:
   unless you give `--unit-w m|mm|um|nm`. A table in minutes without `--unit-t min` gives a k that
   is 60 times too large. A column name with a unit that contradicts the option (`Zeit_min`
   without `--unit-t min`) stops the fit. Every fit prints the columns and units it used.
+- A unit in the name of the time or width column that the kit does not know (`thickness_cm`,
+  `time (ms)`, `width_pm`, `t [weeks]`; also inch, mil, Å, km, dm, fs to µs, months, years) stops
+  the fit with exit 2 before a run folder exists. The message names the column and the unit.
+  Convert the column to `s|min|h|d` or `m|mm|um|nm`, or rename it without the unit. This holds
+  also when `--unit-t` or `--unit-w` is given, because the two contradict each other. A unit
+  counts only in brackets or as its own word after the quantity word. The words `in`, `us`,
+  `mo` and `y` count in brackets only (`[in]`). A name that is in doubt (`min thickness`,
+  `width in um`, `time (m)`, a unit before `time`) keeps the old reading: the default unit
+  applies, or the known unit in the name.
 - `--dx-cu` is a fraction from 0 to 1 (0.25, not 25).
 
 What the fit assumes:

@@ -547,6 +547,32 @@ LENGTH_UNIT_WORDS = {"m": "m", "meter": "m", "meters": "m", "metre": "m", "metre
                      "nanometres": "nm"}
 
 
+# Units that the kit does not know. A column name that carries one stops a layer fit. The
+# first sets hold words that count as a unit when they stand as their own word after the quantity
+# word (thickness_cm, time ms). The "in brackets only" sets hold words that are also ordinary
+# words or one letter (in, us, y): they count only inside brackets, [in] or (us).
+UNKNOWN_TIME_UNIT_WORDS = frozenset((
+    "fs", "femtosecond", "femtoseconds", "femtosekunde", "femtosekunden",
+    "ps", "picosecond", "picoseconds", "pikosekunde", "pikosekunden",
+    "ns", "nanosecond", "nanoseconds", "nanosekunde", "nanosekunden",
+    "\u03bcs", "microsecond", "microseconds", "mikrosekunde", "mikrosekunden",
+    "ms", "millisecond", "milliseconds", "millisekunde", "millisekunden",
+    "wk", "wks", "week", "weeks", "woche", "wochen",
+    "month", "months", "monat", "monate",
+    "yr", "yrs", "year", "years", "jahr", "jahre"))
+UNKNOWN_TIME_UNIT_WORDS_IN_BRACKETS = frozenset(("us", "mo", "y"))
+UNKNOWN_LENGTH_UNIT_WORDS = frozenset((
+    "km", "kilometer", "kilometers", "kilometre", "kilometres",
+    "dm", "decimeter", "decimeters", "decimetre", "decimetres", "dezimeter",
+    "cm", "centimeter", "centimeters", "centimetre", "centimetres", "zentimeter",
+    "pm", "picometer", "picometers", "picometre", "picometres", "pikometer",
+    "\u00e5", "angstrom", "angstroms", "angstroem", "\u00e5ngstr\u00f6m",
+    "inch", "inches", "zoll", "mil", "mils"))
+UNKNOWN_LENGTH_UNIT_WORDS_IN_BRACKETS = frozenset(("in",))
+_BRACKET_PARTS = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\}")
+_BRACKET_UNIT = re.compile(r"(?:in\s+)?([^\W\d_]+)", re.IGNORECASE)
+
+
 def name_words(name):
     """The lower-case words of a column name: letters only, split at other signs and at a
     small letter followed by a capital."""
@@ -591,6 +617,28 @@ def column_unit(name, words, unit_words):
             break
     units = {unit_words[w] for w in found if w in unit_words}
     return units.pop() if len(units) == 1 else None
+
+
+def unknown_unit(name, words, unit_words, unknown, in_brackets):
+    """The unit in a column name that the kit does not know ("thickness_cm" -> "cm",
+    "time (ms)" -> "ms", "t [weeks]" -> "weeks"), in lower case, or None. A word counts as a
+    unit when it is in brackets (alone, or after "in": [in cm]) or, for the words in `unknown`,
+    stands as its own word after the quantity word (the first word of `words`; a name without
+    one is searched whole). `in_brackets` holds the words that count inside brackets only. A
+    name that also carries a unit the kit knows (unit_words) is in doubt and gives None."""
+    text = unicodedata.normalize("NFKC", str(name))
+    found = []
+    for match in _BRACKET_PARTS.finditer(text):
+        content = next(g for g in match.groups() if g is not None).strip()
+        unit = _BRACKET_UNIT.fullmatch(content)
+        if unit and (unit.group(1).lower() in unknown or unit.group(1).lower() in in_brackets):
+            found.append(unit.group(1).lower())
+    spoken = name_words(text)
+    start = next((i + 1 for i, w in enumerate(spoken) if w in words), 0)
+    found += [w for w in spoken[start:] if w in unknown]
+    if not found or any(w in unit_words for w in spoken[start:]):
+        return None
+    return found[0]
 
 
 _TRANSFORMED = ("^", "**", "\u00b2", "\u221a", "sqrt", "squared", "wurzel", "quadrat")
@@ -691,11 +739,21 @@ def choose_x_column(cols, numeric, name=None):
     return None
 
 
-def layer_unit(params, key, col, words, unit_words, default, option):
+def layer_unit(params, key, col, words, unit_words, default, option, unknown=None):
     """(unit, "option" or "default") of the time or width column of a layer table. Stops
-    with a TableError when the column name carries another unit."""
+    with a TableError when the column name carries another unit, or (unknown = (words,
+    words in brackets only, the units the kit knows as text)) a unit that the kit does not
+    know."""
     unit = params.get(key) or default
     source = "option" if params.get(key) else "default"
+    if unknown:
+        bad = unknown_unit(col, words, unit_words, unknown[0], unknown[1])
+        if bad:
+            clash = (f", and --{option} is {unit}: the two contradict each other" if params.get(key)
+                     else "")
+            raise TableError(f"column {col!r} is in {bad}, which the kit does not know{clash}. "
+                             f"Convert the column to a unit the kit knows ({unknown[2]}) and give "
+                             f"--{option}, or rename the column so that its name carries no unit")
     claimed = column_unit(col, words, unit_words)
     if claimed and claimed != {"\u00b5m": "um", "\u03bcm": "um"}.get(unit, unit):
         origin = f"--{option} is {unit}" + (" (the default)" if source == "default" else "")
@@ -707,8 +765,12 @@ def layer_unit(params, key, col, words, unit_words, default, option):
 def layer_units(params, t_col, w_col):
     """((unit, source) of the time column, (unit, source) of the width column); the default
     units are s and um."""
-    return (layer_unit(params, "unit_t", t_col, LAYER_T_WORDS, TIME_UNIT_WORDS, "s", "unit-t"),
-            layer_unit(params, "unit_w", w_col, LAYER_W_WORDS, LENGTH_UNIT_WORDS, "um", "unit-w"))
+    return (layer_unit(params, "unit_t", t_col, LAYER_T_WORDS, TIME_UNIT_WORDS, "s", "unit-t",
+                       (UNKNOWN_TIME_UNIT_WORDS, UNKNOWN_TIME_UNIT_WORDS_IN_BRACKETS,
+                        "s, min, h, d")),
+            layer_unit(params, "unit_w", w_col, LAYER_W_WORDS, LENGTH_UNIT_WORDS, "um", "unit-w",
+                       (UNKNOWN_LENGTH_UNIT_WORDS, UNKNOWN_LENGTH_UNIT_WORDS_IN_BRACKETS,
+                        "m, mm, um, nm")))
 
 
 def check_layer_times(times, name="time"):
