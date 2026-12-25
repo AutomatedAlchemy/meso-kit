@@ -602,16 +602,8 @@ def cmd_fit(args):
     for opt in ("x_col", "c_col", "t_col", "w_col", "T_col", "D_col"):
         if getattr(args, opt) is not None:           # the worker ignores spaces around header names
             setattr(args, opt, getattr(args, opt).strip())
-    if not mx.is_excel_file(data):                   # an XLSX sheet is read in the worker
-        try:
-            table = mx.read_table(data)
-            plan = mx.plan_fit(args.method, table, {
-                opt: getattr(args, opt) for opt in ("x_col", "c_col", "t_col", "w_col", "T_col",
-                                                    "D_col", "unit_t", "unit_w")})
-        except mx.TableError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
-        print(mx.table_format_line(data.name, table.sep, plan.decimal), file=sys.stderr)
+            if not getattr(args, opt):
+                raise UsageError(f"--{opt.replace('_', '-')} is empty; give the name of a column")
     try:
         times = [mx.parse_time(t) for t in (args.time or [])]
         temps = [mx.parse_temperature(t) for t in (args.temperature or [])]
@@ -630,6 +622,16 @@ def cmd_fit(args):
         raise UsageError(f"length units: {', '.join(mx.LENGTH_UNITS)}")
     if not 0 <= args.smooth < 0.5:
         raise UsageError("--smooth is a fraction of the points, 0 to 0.5")
+    if not mx.is_excel_file(data):                   # an XLSX sheet is read in the worker
+        try:
+            table = mx.read_table(data)
+            plan = mx.plan_fit(args.method, table, {
+                opt: getattr(args, opt) for opt in ("x_col", "c_col", "t_col", "w_col", "T_col",
+                                                    "D_col", "unit_t", "unit_w")})
+        except mx.TableError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(mx.table_format_line(data.name, table.sep, plan.decimal), file=sys.stderr)
     params = {"method": args.method, "data_path": str(data.resolve()), "sheet": args.sheet,
               "x_col": args.x_col, "c_col": args.c_col, "unit_x": args.unit_x, "times_s": times,
               "temperatures_K": temps, "to_atpct": args.to_atpct, "smooth": args.smooth,

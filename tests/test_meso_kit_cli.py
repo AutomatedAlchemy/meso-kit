@@ -543,6 +543,17 @@ def test_layer_fit_unit_the_kit_does_not_know_stops_before_a_run(env, tmp_path, 
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
+@pytest.mark.parametrize("extra, message", [
+    (["--t-col", " "], "--t-col is empty"), (["--w-col", ""], "--w-col is empty"),
+    (["--unit-w", "cm"], "length units: "), (["--smooth", "2"], "--smooth is a fraction")])
+def test_layer_fit_wrong_option_is_named_before_the_table_is_read(env, tmp_path, extra, message):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,thickness_um\n2,8.7\n5,13.0\n12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", *extra, check=1)
+    assert message in proc.stderr and "separator" not in proc.stderr and "Traceback" not in proc.stderr
+
+
 def test_layer_fit_temperature_column_with_a_longer_name_is_not_the_time(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"

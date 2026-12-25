@@ -458,11 +458,11 @@ def read_numeric_table(path):
     with open(path, encoding="utf-8-sig", errors="replace") as handle:
         lines = handle.read().split("\n")
     data = [ln for ln in lines if _is_data_line(ln)]
-    block = any(";" in ln or "\t" in ln for ln in data)
+    block = any(";" in ln.strip() or "\t" in ln.strip() for ln in data)
     name = os.path.basename(str(path))
     decimal = "."
     if block:
-        grid = [re.split(r"[;\t]" if re.search(r"[;\t]", ln) else r"\s+", ln.strip()) for ln in data]
+        grid = [re.split(r"[;\t]" if re.search(r"[;\t]", ln.strip()) else r"\s+", ln.strip()) for ln in data]
         try:
             decimal = check_number_cells(
                 [(f"column {j + 1}", [r[j] for r in grid if j < len(r)])
@@ -746,7 +746,7 @@ def unknown_unit(name, words, unit_words, unknown, in_brackets):
     found = in_bracket + [w for w, low in zip(written[start:], spoken[start:])
                           if low in unknown and (low not in _LOWER_CASE_UNITS or w == low)]
     if start and spoken[start:] == ["us"] and "us" in in_brackets:
-        found.append("us")
+        found.append(written[start])
     if not found or any(w in unit_words for w in spoken[start:]):
         return None
     return found[0]
@@ -766,9 +766,20 @@ _TEXT_ADVICE = ("the fit needs numbers only. Remove the row of units or other te
                 "unit in the column name")
 
 
+class TextCellError(TableError):
+    """A column of measured values holds a cell that is no number."""
+
+
 def _text_error(name, text):
     cell, line = text
-    return TableError(f"column {name!r} contains text ({cell!r} in line {line}); {_TEXT_ADVICE}")
+    return TextCellError(f"column {name!r} contains text ({cell!r} in line {line}); {_TEXT_ADVICE}")
+
+
+def _holds_numbers_and_text(table, j):
+    """True when column j has a text cell and also a number, or a cell that starts with one
+    ('900 C', '<0.2'): a column of measured values with a bad cell, not one of names."""
+    return bool(table.state(j)[1]) and any(cell_kind(cell) not in (None, "missing")
+                                           or re.match(r"\W*\d", str(cell)) for cell in table.columns[j])
 
 
 def lookup_column(table, name):
@@ -792,9 +803,10 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
     """Index of the column called `name`; else of the first column whose name contains `hint`
     (a numeric one; a column with text in it that fits the hint is a TableError); else of the
     first numeric column with more than two numbers after column `after`, else the first one
-    before it. A column that pandas reads as numbers (Table.plain) comes before a column that
-    holds kit marks or decimal commas: version 0.1.0 skipped the second kind, and so does
-    this guess while a plain column is left. With before_another, the first column of a pair
+    before it, unless a column after `after` holds numbers and text (TableError). A column that
+    pandas reads as numbers (Table.plain) comes before a column that holds kit marks or decimal
+    commas: version 0.1.0 skipped the second kind, and so does this guess while a plain column
+    is left. With before_another, the first column of a pair
     (no `after`) counts as plain only when a plain column follows it, so that a position column
     with a missing mark is still taken as the position when the concentration is the only plain
     column. The columns in `skip` do not count. TableError when there is none."""
@@ -806,6 +818,8 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
         for j in hits:
             if table.numeric(j):
                 return j
+            if _holds_numbers_and_text(table, j):     # the next hit is another quantity
+                raise _text_error(table.names[j], table.state(j)[1])
         for j in hits:
             if table.state(j)[1]:
                 raise _text_error(table.names[j], table.state(j)[1])
@@ -822,6 +836,9 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
             for j in part:
                 if j not in skip and test(j) and table.state(j)[0] > 2:
                     return j
+        for j in part:                                # not an earlier column instead of a bad one
+            if after is not None and j not in skip and _holds_numbers_and_text(table, j):
+                raise _text_error(table.names[j], table.state(j)[1])
     for j in list(range(start, len(table.names))) + list(range(max(start - 1, 0))):
         if j not in skip and table.state(j)[1] and table.state(j)[0]:
             raise _text_error(table.names[j], table.state(j)[1])      # numbers and text: name the cell
@@ -865,10 +882,8 @@ def choose_layer_columns(table, t_name=None, w_name=None):
                              f"columns found: {names}")
         if not plain:
             unusable = text_column(words)
-            if unusable is not None and any(cell_kind(cell) not in (None, "missing")
-                                            or re.match(r"\W*\d", str(cell))
-                                            for cell in table.columns[unusable]):
-                raise _text_error(names[unusable], table.state(unusable)[1])   # numbers, or '12 um'
+            if unusable is not None and _holds_numbers_and_text(table, unusable):
+                raise _text_error(names[unusable], table.state(unusable)[1])
         return plain[0] if plain else None
 
     t_col = choose(given[0], "t", LAYER_T_WORDS, "time column", "--t-col")
@@ -895,6 +910,8 @@ def choose_layer_columns(table, t_name=None, w_name=None):
         what = "width"
         if w_col is None:
             w_col = pick_column(table, after=t_col, skip=temps | {t_col})
+    except TextCellError:
+        raise
     except TableError:
         unusable = text_column(LAYER_T_WORDS if what == "time" else LAYER_W_WORDS)
         if unusable is not None:

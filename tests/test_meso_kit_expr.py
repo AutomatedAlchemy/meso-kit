@@ -487,6 +487,36 @@ def test_a_width_column_with_numbers_and_text_is_named_and_not_replaced(cells, f
         mx.plan_fit("layer", _table("time,layer,d_um\n" + rows), {})
 
 
+@pytest.mark.parametrize("method, text, column", [
+    ("erf", "Nr,x,c\n1,0,1\n2,1,<0.2\n3,2,0.1\n4,3,0\n", "c"),
+    ("matano", "Nr,x,c\n1,0,1\n2,1,0.8\n3,2,bad\n4,3,0\n", "c"),
+    ("arrhenius", "Nr,T,D\n1,900,1e-13\n2,950,x\n3,1000,4e-13\n4,1050,8e-13\n", "D"),
+    ("layer", "Nr,time,d\n1,1,1\n2,4,2 um\n3,9,3\n4,16,4\n", "d"),
+    ("arrhenius", "T,D,t_h\n900 C,1e-13,1\n950,2e-13,2\n1000,4e-13,3\n1050,8e-13,4\n", "T"),
+    ("arrhenius", "T,D,Start\n900 C,1e-13,1\n950 C,2e-13,2\n1000 C,4e-13,3\n", "T")])
+def test_a_bad_cell_in_the_measured_column_does_not_make_another_column_take_its_place(method, text, column):
+    with pytest.raises(mx.TableError, match=f"column '{column}' contains text"):
+        mx.plan_fit(method, _table(text), {})
+
+
+def test_a_name_column_after_the_position_still_lets_an_earlier_number_column_count():
+    plan = mx.plan_fit("erf", _table("c,x,sample\n1,0,S1\n0.8,1,S1\n0.3,2,S1\n0,3,S1\n"), {})
+    assert plan.names == ("x", "c")
+
+
+@pytest.mark.parametrize("name", ["time_US", "time_us"])
+def test_an_unknown_unit_is_quoted_as_the_header_writes_it(name):
+    with pytest.raises(mx.TableError, match=f"has the unit '{name[5:]}'"):
+        mx.plan_fit("layer", _table(f"{name},width_um\n1,1\n4,2\n9,3\n"), {})
+
+
+@pytest.mark.parametrize("text", ["0,1\t\n1,0\t\n", "\t0,1\n\t1,0\n"])
+def test_a_tab_at_the_edge_of_a_comma_separated_line_is_no_separator(tmp_path, text):
+    path = tmp_path / "i.csv"
+    path.write_text(text, encoding="utf-8")
+    assert mx.read_numeric_table(path) == ([[0.0, 1.0], [1.0, 0.0]], ",", ".")
+
+
 def test_a_text_column_is_named_when_no_other_column_is_left():
     with pytest.raises(mx.TableError, match=r"column 'layer' contains text \('Ni3Al' in line 2\)"):
         mx.plan_fit("layer", _table("time,layer\n1,Ni3Al\n4,Ni3Al\n9,NiAl\n"), {})
