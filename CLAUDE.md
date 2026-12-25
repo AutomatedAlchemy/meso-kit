@@ -117,7 +117,8 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   commas). `main.py` checks them before a run folder exists and refuses with exit 2 what cannot
   be read without guessing (`TableError`). `check_columns` looks only at columns in which every
   cell is a number. `--init` takes separator and decimal sign from its lines of numbers only;
-  after its first row of numbers a line that is neither empty, a `#` comment nor a row is refused.
+  after its first row of numbers a line that is neither empty, a row of empty cells (`;;`), a `#`
+  comment nor a row of numbers is refused.
   The fits ignore spaces around header names; two names that differ only in those spaces are
   refused (`check_header_names`), empty header cells and names written exactly alike are not.
   XLSX numbers are read by pandas as they are.

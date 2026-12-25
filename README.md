@@ -145,8 +145,8 @@ Write such a table again with `;` as separator, one decimal sign and no thousand
 A CSV with a decimal comma needs `;` or a tab as separator. In a `--init` file without `;` and
 tab in its lines of numbers, a comma is a separator. Only lines of numbers count there: a header
 or comment line with a `;` changes nothing. Lines before the first row of numbers (a header,
-comments) are skipped, and so are empty lines and lines that start with `#`. Any other line after
-the first row (a quoted number, `n.v.`, `1'200`) is refused with exit 2 and its line number.
+comments) are skipped, and so are empty lines, rows of empty cells (`;;`, `,,`) and lines that
+start with `#`. Any other line after the first row (a quoted number, `n.v.`, `1'200`) is refused with exit 2 and its line number.
 
 A cell with `n.d.`, `n.v.`, `n/a`, `na`, `nan`, `-` or `--` counts as a missing value, and the
 point is left out of the fit. Any other text in a column of numbers with a decimal comma (`<0,2`)

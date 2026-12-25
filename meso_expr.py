@@ -387,8 +387,8 @@ def _is_data_line(line):
 def read_numeric_table(path):
     """(rows, sep, decimal) of a text file of numbers: comma, semicolon, tab or space
     separated; lines before the first row of numbers (a header, comments) are skipped, and so
-    are empty lines and lines that start with #; any other line after the first row is
-    refused. The separator and the decimal
+    are empty lines, rows of empty cells (;; or ,,) and lines that start with #; any other
+    line after the first row is refused. The separator and the decimal
     sign come from the lines of numbers only (a comment or header line with a ';' counts for
     nothing). With ';' or a tab in them the numbers may have a decimal comma (only then is a
     comma not a separator). Raises TableError when the numbers cannot be read without
