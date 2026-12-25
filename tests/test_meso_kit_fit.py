@@ -185,6 +185,14 @@ def test_layer_columns_a_temperature_is_not_a_time(name):
         mx.check_layer_table(f"{name},hours,thickness_um\n20,1,4\n30,2,5\n40,3,6\n", ",", {})
 
 
+def test_layer_columns_option_naming_a_text_column_stops():
+    df = _frame(time=[1, 2, 3], width=[4, 5, 6], note=["a", "b", "c"])
+    for kwargs in ({"t_name": "note"}, {"w_name": "note"}):
+        with pytest.raises(ValueError, match="column 'note' contains text") as err:
+            mf.pick_layer_columns(df, **kwargs)
+        assert "'a' in line 2" in str(err.value)
+
+
 def test_layer_columns_option_overrides_and_the_other_one_is_found():
     df = _frame(a=[1, 2, 3], b=[4, 5, 6], c=[7, 8, 9])
     assert mf.pick_layer_columns(df, "c", "a") == ("c", "a")

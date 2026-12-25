@@ -559,6 +559,12 @@ def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=Non
 
     def choose(given, words, label, option):
         if given:
+            if given not in numeric:
+                cell, line = (text_cells or {}).get(given, (None, None))
+                where = f" ({cell!r} in line {line})" if cell is not None else ""
+                raise TableError(f"column {given!r} contains text{where}; the fit needs numbers "
+                                 f"only. Remove the row of units or other text and put the "
+                                 f"unit in the column name")
             return given
         hits = [c for c in pool if has_word(c, words) and not is_temperature_name(c)]
         plain = [c for c in hits if not is_transformed(c)]

@@ -536,6 +536,17 @@ def test_layer_fit_does_not_take_a_temperature_column_as_the_time(env, tmp_path)
     assert "time = 'hours'" in ok.stdout
 
 
+@pytest.mark.parametrize("option", ["--t-col", "--w-col"])
+def test_layer_fit_option_naming_a_text_column_stops_before_a_run(env, tmp_path, option):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,width,note\n2,8.7,ok\n5,13.0,fine\n12,21.2,ok\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", option, "note", check=2)
+    out = proc.stdout + proc.stderr
+    assert "column 'note' contains text ('ok' in line 2)" in out and "Traceback" not in out
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
 def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"
