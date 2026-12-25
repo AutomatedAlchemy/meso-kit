@@ -139,7 +139,9 @@ column and the first cell, and exit code 2:
   or a tab as separator). It may mean 1000 or 1.0. Write 1000,
 - two header names that differ only in the spaces around them (`time` and ` time`). The fits
   ignore those spaces, also in `--t-col` and the like. Empty header cells (`x;c;;`) and names
-  that are written exactly alike are not refused.
+  that are written exactly alike are not refused, except for a layer fit whose `--t-col` or
+  `--w-col` names such a column (`time,width,width`): the kit cannot tell which of the two is
+  meant, so rename one of them.
 
 Write such a table again with `;` as separator, one decimal sign and no thousands separators.
 A CSV with a decimal comma needs `;` or a tab as separator. In a `--init` file without `;` and
@@ -191,27 +193,32 @@ Columns and units:
 - The time column is the one whose name has the word `time`, `t`, `zeit`, `duration`, `dauer`, `glühzeit`, `auslagerungszeit` or
   `haltezeit`.
   The width column has `width`, `w`, `thickness`, `layer`, `dicke`, `breite` or `schichtdicke`.
-  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). A `t` with a temperature unit right
-  after it (`T_C`, `T (K)`) is a temperature, not the time; a name such as `t (h) at 500 C`
-  is still a time. If the kit cannot tell, it stops and
+  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). A `t` with a temperature unit
+  after it (`T_C`, `T (K)`, `T_anneal (°C)`) is a temperature, not the time; a name such as
+  `t (h) at 500 C` or `t at 500 C` (a unit right after a number) is still a time. If the kit cannot tell, it stops and
   names the columns it found. Choose them with `--t-col NAME --w-col NAME`. A name with a power
   or a root (`w^2`, `sqrt time`, `t^0.5`) is never taken as time or width. A row of units under
   the header makes the column text: the kit names the cell and asks you to remove the row. This
   also holds for a column given with `--t-col` or `--w-col`. A missing mark in it (an empty cell,
-  `n.d.`, `NULL`, `#N/A`) leaves the row out of the fit and is not text.
+  `n.d.`, `NULL`, `#N/A`, also with a space next to it) leaves the row out of the fit and is
+  not text.
 - The time unit is seconds unless you give `--unit-t s|min|h|d`. The width unit is micrometres
   unless you give `--unit-w m|mm|um|nm`. A table in minutes without `--unit-t min` gives a k that
   is 60 times too large. A column name with a unit that contradicts the option (`Zeit_min`
   without `--unit-t min`) stops the fit. Every fit prints the columns and units it used.
 - A unit in the name of the time or width column that the kit does not know (`thickness_cm`,
   `time (ms)`, `width_pm`, `t [weeks]`; also inch, mil, Å, km, dm, fs to µs, months, years) stops
-  the fit with exit 2 before a run folder exists. The message names the column and the unit.
+  the fit with exit 2 before a run folder exists. The message names the column and the unit as
+  written in the name.
   Convert the column to `s|min|h|d` or `m|mm|um|nm`, or rename it without the unit. This holds
   also when `--unit-t` or `--unit-w` is given, because the two contradict each other. A unit
   counts only in brackets or as its own word after the quantity word. The words `in`, `us`,
-  `mo` and `y` count in brackets only (`[in]`). A name that is in doubt (`min thickness`,
-  `width in um`, `time (m)`, a unit before `time`) keeps the old reading: the default unit
-  applies, or the known unit in the name.
+  `mo` and `y` count in brackets only (`[in]`), and `us` also as the last word right after
+  the quantity word (`time_us`). `pm`, `dm` and `km` count outside brackets only in lower case
+  (`PM alloy` is not a unit). A unit in brackets counts also next to a sample label
+  (`time S1 (ms)`), unless another bracket holds a unit the kit knows. A name that is in doubt
+  (`min thickness`, `width in um`, `time (m)`, `time_S1_ms`, a unit before `time`) keeps the
+  old reading: the default unit applies, or the known unit in the name.
 - `--dx-cu` is a fraction from 0 to 1 (0.25, not 25).
 
 What the fit assumes:

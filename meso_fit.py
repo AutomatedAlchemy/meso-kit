@@ -131,9 +131,16 @@ def pick_x_column(df, name=None):
     return found if found is not None else pick_column(df, None)
 
 
+def _as_floats(column):
+    """A column as floats; in a text column the cells are read as mx.is_number_cell expects."""
+    if _is_number_column(column):
+        return np.asarray(column, dtype=float)
+    return np.array([mx.read_number(v) for v in column], dtype=float)
+
+
 def xy(df, x_col, y_col):
-    x = np.asarray(df[x_col], dtype=float)
-    y = np.asarray(df[y_col], dtype=float)
+    x = _as_floats(df[x_col])
+    y = _as_floats(df[y_col])
     ok = np.isfinite(x) & np.isfinite(y)
     x, y = x[ok], y[ok]
     order = np.argsort(x, kind="stable")

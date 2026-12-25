@@ -185,7 +185,7 @@ def test_layer_columns_a_temperature_is_not_a_time(name):
         mx.check_layer_table(f"{name},hours,thickness_um\n20,1,4\n30,2,5\n40,3,6\n", ",", {})
 
 
-@pytest.mark.parametrize("name, unit", [("t (h) at 500 C", "h"), ("t_h_500C", "h"),
+@pytest.mark.parametrize("name, unit", [("t at 500 C", "s"), ("t (h) at 500 C", "h"), ("t_h_500C", "h"),
                                          ("Time t (min) 900C", "min"), ("time_500C", "s"),
                                          ("t [s] at 300 K", "s")])
 def test_layer_columns_a_time_that_names_the_anneal_temperature_is_still_a_time(name, unit):
@@ -194,6 +194,23 @@ def test_layer_columns_a_time_that_names_the_anneal_temperature_is_still_a_time(
     assert mf.pick_layer_columns(df)[0] == name
     text = f"{name},thickness_um\n1,4\n2,5\n3,6\n"
     mx.check_layer_table(text, ",", {"unit_t": unit})
+
+
+@pytest.mark.parametrize("name", ["T_anneal (\u00b0C)", "T_max_C", "T_ann_K", "T anneal [K]"])
+def test_is_temperature_name_with_other_words_between_t_and_the_unit(name):
+    assert mx.is_temperature_name(name)
+    df = _frame(**{name: [600, 600, 600], "hours": [1, 2, 3], "thickness_um": [4, 5, 6]})
+    with pytest.raises(ValueError, match="cannot tell which column is the time"):
+        mf.pick_layer_columns(df)
+    text = f"{name},hours,thickness_um\n600,1,4\n600,2,5\n600,3,6\n"
+    with pytest.raises(mx.TableError, match="cannot tell which column is the time"):
+        mx.check_layer_table(text, ",", {})
+
+
+def test_layer_columns_a_temperature_column_next_to_t_leaves_t_as_the_time():
+    df = _frame(T_anneal_C=[600, 600, 600], t=[1, 2, 3], width_um=[4, 5, 6])
+    assert mf.pick_layer_columns(df) == ("t", "width_um")
+    mx.check_layer_table("T_anneal_C,t,width_um\n600,1,4\n600,2,5\n600,3,6\n", ",", {})
 
 
 @pytest.mark.parametrize("name", ["T [\u2103]", "T_\u2103", "T (\u212a)", "T_degC", "T/K", "T in K",
@@ -353,33 +370,37 @@ def test_written_out_unit_that_contradicts_the_option_stops():
     ("thickness_cm", "cm"), ("thickness (cm)", "cm"), ("Dicke [cm]", "cm"), ("width_pm", "pm"),
     ("width [pm]", "pm"), ("thickness_km", "km"), ("thickness_dm", "dm"), ("layer_inch", "inch"),
     ("width (inches)", "inches"), ("width [in]", "in"), ("thickness (in)", "in"),
-    ("thickness_mil", "mil"), ("thickness_angstrom", "angstrom"), ("thickness (\u00c5)", "\u00e5"),
-    ("thickness [A\u030a]", "\u00e5"), ("thickness (\u212b)", "\u00e5"), ("Dicke_in_cm", "cm"),
-    ("Schichtdicke (Zoll)", "zoll"), ("w_cm", "cm"), ("thickness/cm", "cm"),
-    ("width, in centimetres", "centimetres"), ("thickness cm", "cm")])
+    ("thickness_mil", "mil"), ("thickness_angstrom", "angstrom"), ("thickness (\u00c5)", "\u00c5"),
+    ("thickness [A\u030a]", "\u00c5"), ("thickness (\u212b)", "\u00c5"), ("Dicke_in_cm", "cm"),
+    ("Schichtdicke (Zoll)", "Zoll"), ("w_cm", "cm"), ("thickness/cm", "cm"),
+    ("width, in centimetres", "centimetres"), ("thickness cm", "cm"),
+    ("thickness M1 (cm)", "cm"), ("width (in.)", "in"), ("thickness (PM)", "PM")])
 def test_layer_width_column_with_a_length_unit_the_kit_does_not_know_stops(name, unit):
     with pytest.raises(mx.TableError) as err:
         mx.layer_units({}, "time", name)
     text = str(err.value)
-    assert f"column {name!r} is in {unit}" in text and "Convert the column" in text
+    assert f"column {name!r} has the unit {unit!r}" in text and "Convert the column" in text
     assert "m, mm, um, nm" in text and "rename" in text
     with pytest.raises(mx.TableError, match="--unit-w is mm"):          # the option contradicts it
         mx.layer_units({"unit_w": "mm"}, "time", name)
 
 
 @pytest.mark.parametrize("name, unit", [
-    ("time (ms)", "ms"), ("time_ms", "ms"), ("t [weeks]", "weeks"), ("Zeit_Wochen", "wochen"),
+    ("time (ms)", "ms"), ("time_ms", "ms"), ("t [weeks]", "weeks"), ("Zeit_Wochen", "Wochen"),
     ("time_year", "year"), ("time (years)", "years"), ("time_months", "months"),
     ("t (us)", "us"), ("t [\u00b5s]", "\u03bcs"), ("t [\u03bcs]", "\u03bcs"),
-    ("t_ns", "ns"), ("t_ps", "ps"), ("t_fs", "fs"), ("Zeit [Jahre]", "jahre"),
+    ("t_ns", "ns"), ("t_ps", "ps"), ("t_fs", "fs"), ("Zeit [Jahre]", "Jahre"),
     ("time_microseconds", "microseconds"), ("duration_week", "week"), ("t (y)", "y"),
-    ("time (mo)", "mo"), ("time in weeks", "weeks"), ("t_wk", "wk"), ("Dauer_Monate", "monate")])
+    ("time (mo)", "mo"), ("time in weeks", "weeks"), ("t_wk", "wk"), ("Dauer_Monate", "Monate"),
+    ("time S1 (ms)", "ms"), ("time (msec)", "msec"), ("time_msec", "msec"),
+    ("time (\u00b5sec)", "\u03bcsec"), ("time usec", "usec"), ("t_nsec", "nsec"),
+    ("t_psecs", "psecs"), ("time_us", "us"), ("time (msec.)", "msec")])
 def test_layer_time_column_with_a_time_unit_the_kit_does_not_know_stops(name, unit):
     for options in ({}, {"unit_t": "h"}):
         with pytest.raises(mx.TableError) as err:
             mx.layer_units(options, name, "thickness_um")
         text = str(err.value)
-        assert f"column {name!r} is in {unit}" in text and "Convert the column" in text
+        assert f"column {name!r} has the unit {unit!r}" in text and "Convert the column" in text
         assert "s, min, h, d" in text and "rename" in text
         assert ("--unit-t is h" in text) == bool(options)
 
@@ -392,7 +413,9 @@ def test_layer_time_column_with_a_time_unit_the_kit_does_not_know_stops(name, un
     ("time_min", "width in um"), ("time in min", "layer in nm"), ("t_inx", "width_pmax"),
     ("time_milestone", "width_milled"), ("time", "thickness_cmd"), ("ms_time", "cm_width"),
     ("time (m)", "width"), ("time_ms_raw_s", "width_um"), ("time_weeksum", "width_in_um"),
-    ("t [s]", "width (in um)")])
+    ("t [s]", "width (in um)"),
+    ("time_S1_ms", "PM alloy"), ("time S1 (ms) [s]", "width PM"), ("time_us_raw", "width_PM_raw"),
+    ("time_us_s", "thickness M1")])
 def test_layer_names_without_an_unknown_unit_or_in_doubt_keep_the_old_behaviour(t_name, w_name):
     t_unit = mx.column_unit(t_name, mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) or "s"
     w_unit = mx.column_unit(w_name, mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) or "um"
@@ -406,7 +429,7 @@ def test_layer_only_the_used_column_counts_for_an_unknown_unit():
     assert mx.layer_units({}, t_col, w_col)[1][0] == "um"
     text = "time,thickness_um,other_cm,note_ms\n1,4,7,1\n2,5,8,1\n3,6,9,1\n"
     mx.check_layer_table(text, ",", {})
-    with pytest.raises(mx.TableError, match="'time_ms' is in ms"):
+    with pytest.raises(mx.TableError, match="'time_ms' has the unit 'ms'"):
         mx.check_layer_table("time_ms,thickness_um\n1,4\n2,5\n3,6\n", ",", {})
 
 
@@ -414,7 +437,7 @@ def test_layer_worker_stops_for_an_unknown_unit_before_it_fits(tmp_path):
     pytest.importorskip("pandas")
     path = tmp_path / "layer.csv"
     path.write_text("time (weeks),thickness_um\n1,4\n2,5\n3,6\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="column 'time \\(weeks\\)' is in weeks"):
+    with pytest.raises(ValueError, match="column 'time \\(weeks\\)' has the unit 'weeks'"):
         mf.run({"method": "layer"}, str(path), str(tmp_path))
 
 
@@ -535,6 +558,24 @@ def test_header_names_empty_or_exactly_equal_are_not_refused():
     mx.check_header_names(["time", "width", float("nan"), float("nan")], "t.csv")
     with pytest.raises(mx.TableError, match="the columns 'note' and ' note'"):
         mx.check_header_names(["time", "note", "note", " note"], "t.csv")
+
+
+def test_layer_columns_option_naming_a_name_that_occurs_twice_is_refused():
+    text = "time,width,width\n2,8.7,1\n5,13.0,1\n12,21.2,1\n"
+    with pytest.raises(mx.TableError, match="column 'width' occurs 2 times in the header"):
+        mx.check_layer_table(text, ",", {"w_col": "width"})
+    with pytest.raises(mx.TableError, match="column 'time' occurs 2 times in the header"):
+        mx.check_layer_table("time,time,width\n2,2,8.7\n5,5,13\n12,12,21\n", ",", {"t_col": "time"})
+    mx.check_layer_table("time,width,note,note\n2,8.7,1,1\n5,13,1,1\n", ",", {"w_col": "width"})
+
+
+@pytest.mark.parametrize("cells", [["8.7", " NULL", "21.2"], ["8.7", " n.d.", "21.2"],
+                                   ["8.7", " ", "21.2"], ["8.7", "n.d. ", "21.2"]])
+def test_xy_reads_a_missing_mark_with_spaces_as_missing(cells):
+    df = _frame(time=[2, 5, 12], width=cells)
+    assert mf.pick_layer_columns(df, "time", "width") == ("time", "width")
+    t, w = mf.xy(df, "time", "width")
+    assert list(t) == [2, 12] and list(w) == [8.7, 21.2]
 
 
 def test_xlsx_style_header_with_unnamed_columns_is_read(tmp_path):

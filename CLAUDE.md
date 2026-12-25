@@ -120,17 +120,23 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   after its first row of numbers a line that is neither empty, a row of empty cells (`;;`), a `#`
   comment nor a row of numbers is refused.
   The fits ignore spaces around header names; two names that differ only in those spaces are
-  refused (`check_header_names`), empty header cells and names written exactly alike are not.
+  refused (`check_header_names`), empty header cells and names written exactly alike are not;
+  only a layer fit whose `--t-col` or `--w-col` names a doubled name is refused
+  (`check_layer_table`).
   XLSX numbers are read by pandas as they are.
 - `diffusion fit --method layer`: time and width columns are found by whole words in the name
   (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and
-  `--unit-w`, default s and um; a `t` with a temperature unit right after it, `T_C` or `T (K)`,
-  is a temperature, not the time: `is_temperature_name`; a column given with `--t-col` or
+  `--unit-w`, default s and um; a `t` with a temperature unit after it, `T_C`, `T (K)` or `T_anneal (°C)`,
+  is a temperature, not the time (not when the unit follows a number: `t at 500 C`):
+  `is_temperature_name`; a column given with `--t-col` or
   `--w-col` is refused only for a cell that is neither a number nor a missing mark that pandas
-  reads, `is_number_cell`; a unit in the name that the kit does not know, such as `thickness_cm`,
+  reads, `is_number_cell`, and the worker reads such a cell the same way, also with spaces next to
+  it (`read_number`); a unit in the name that the kit does not know, such as `thickness_cm`,
   `time (ms)` or `t [weeks]`, stops the fit with exit 2 also when `--unit-t` or `--unit-w` is
   given: `unknown_unit` counts a unit only in brackets or as its own word after the quantity
-  word, and `in`, `us`, `mo`, `y` only in brackets); an unclear table stops with exit 2 before a run folder exists (CSV only: an XLSX table is read in
+  word, and `in`, `us`, `mo`, `y` only in brackets (`us` also as the last word after the
+  quantity word); a unit in brackets wins over a sample label such as `S1`, a name in doubt
+  keeps the old reading; the message quotes the unit as written); an unclear table stops with exit 2 before a run folder exists (CSV only: an XLSX table is read in
   the worker, so the same message comes from a failed run, exit 1).
   `fit_layer` also gives the log-log exponent with its 95 % interval (t distribution); the
   `exponent` check warns when 0.5 is outside it. `--dx-cu` must be in (0, 1].

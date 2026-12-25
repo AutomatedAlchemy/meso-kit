@@ -193,6 +193,16 @@ def is_number_cell(cell):
     return True
 
 
+def read_number(cell):
+    """float of a cell of a text column as the worker reads it: spaces around the text are
+    ignored and a missing mark (empty, n.d., NULL, #N/A, ...) is NaN. ValueError for text."""
+    if isinstance(cell, str):
+        cell = cell.strip()
+        if cell in _PANDAS_MISSING or cell in missing_marks():
+            return float("nan")
+    return float(cell)
+
+
 class TableError(ValueError):
     """A text table that cannot be read without guessing (main.py ends with exit code 2)."""
 
@@ -557,6 +567,7 @@ UNKNOWN_TIME_UNIT_WORDS = frozenset((
     "ns", "nanosecond", "nanoseconds", "nanosekunde", "nanosekunden",
     "\u03bcs", "microsecond", "microseconds", "mikrosekunde", "mikrosekunden",
     "ms", "millisecond", "milliseconds", "millisekunde", "millisekunden",
+    "msec", "msecs", "usec", "usecs", "\u03bcsec", "\u03bcsecs", "nsec", "nsecs", "psec", "psecs",
     "wk", "wks", "week", "weeks", "woche", "wochen",
     "month", "months", "monat", "monate",
     "yr", "yrs", "year", "years", "jahr", "jahre"))
@@ -570,14 +581,19 @@ UNKNOWN_LENGTH_UNIT_WORDS = frozenset((
     "inch", "inches", "zoll", "mil", "mils"))
 UNKNOWN_LENGTH_UNIT_WORDS_IN_BRACKETS = frozenset(("in",))
 _BRACKET_PARTS = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\}")
-_BRACKET_UNIT = re.compile(r"(?:in\s+)?([^\W\d_]+)", re.IGNORECASE)
+_BRACKET_UNIT = re.compile(r"(?:in\s+)?([^\W\d_]+)\.?", re.IGNORECASE)
+# Two-letter units that are also ordinary text (PM, "pm alloy"): outside brackets they count
+# only in lower case.
+_LOWER_CASE_UNITS = ("pm", "dm", "km")
 
 
-def name_words(name):
+def name_words(name, numbers=False, keep_case=False):
     """The lower-case words of a column name: letters only, split at other signs and at a
-    small letter followed by a capital."""
+    small letter followed by a capital. With numbers, the numbers in the name stand between
+    the words; with keep_case, the words keep their capitals."""
     text = re.sub(r"([a-z\u00e4\u00f6\u00fc\u00df])([A-Z\u00c4\u00d6\u00dc])", r"\1 \2", str(name))
-    return [w.lower() for w in re.findall(r"[^\W\d_]+", text)]
+    found = re.findall(r"[^\W\d_]+|\d+(?:[.,]\d+)?" if numbers else r"[^\W\d_]+", text)
+    return found if keep_case else [w.lower() for w in found]
 
 
 def has_word(name, words):
@@ -585,26 +601,19 @@ def has_word(name, words):
 
 
 TEMPERATURE_UNIT_WORDS = ("c", "k", "celsius", "kelvin")
-_TEMPERATURE_FILLERS = ("deg", "degree", "degrees", "grad", "in")
 
 
 def is_temperature_name(name):
-    """True for T_C, T_K, T (K), T [\u00b0C], T [\u2103]: the letter t with a temperature unit
-    directly after it (only deg, degree or in may stand between) is a temperature, not a
-    time. The lone column t stays a time. A name with another time word or a time unit
-    (t (h) at 500 C, Time t (min) 900C) is a time that names the anneal temperature."""
-    found = name_words(unicodedata.normalize("NFKC", str(name)))
+    """True for T_C, T_K, T (K), T [\u00b0C], T_anneal (\u00b0C), T_max_C: the letter t with a
+    temperature unit after it is a temperature, not a time. The lone column t stays a time. A
+    name with another time word or a time unit (t (h) at 500 C, Time t (min) 900C) is a time
+    that names the anneal temperature, and so is a unit that follows a number (t at 500 C)."""
+    found = name_words(unicodedata.normalize("NFKC", str(name)), numbers=True)
     if any(w in LAYER_T_WORDS and w != "t" or w in TIME_UNIT_WORDS for w in found):
         return False
-    for i, w in enumerate(found):
-        if w != "t":
-            continue
-        j = i + 1
-        while j < len(found) and found[j] in _TEMPERATURE_FILLERS:
-            j += 1
-        if j < len(found) and found[j] in TEMPERATURE_UNIT_WORDS:
-            return True
-    return False
+    return any(w == "t" and any(u in TEMPERATURE_UNIT_WORDS and not found[j - 1][0].isdigit()
+                                for j, u in enumerate(found) if j > i)
+               for i, w in enumerate(found))
 
 
 def column_unit(name, words, unit_words):
@@ -621,21 +630,35 @@ def column_unit(name, words, unit_words):
 
 def unknown_unit(name, words, unit_words, unknown, in_brackets):
     """The unit in a column name that the kit does not know ("thickness_cm" -> "cm",
-    "time (ms)" -> "ms", "t [weeks]" -> "weeks"), in lower case, or None. A word counts as a
-    unit when it is in brackets (alone, or after "in": [in cm]) or, for the words in `unknown`,
-    stands as its own word after the quantity word (the first word of `words`; a name without
-    one is searched whole). `in_brackets` holds the words that count inside brackets only. A
-    name that also carries a unit the kit knows (unit_words) is in doubt and gives None."""
+    "time (ms)" -> "ms", "t [weeks]" -> "weeks"), as written in the name, or None. A word
+    counts as a unit when it is in brackets (alone, or after "in": [in cm]) or, for the words
+    in `unknown`, stands as its own word after the quantity word (the first word of `words`; a
+    name without one is searched whole). `in_brackets` holds the words that count inside
+    brackets only; "us" also counts as the last word right after the quantity word (time_us).
+    An unknown unit in brackets counts unless another bracket holds a unit the kit knows
+    (unit_words). Outside brackets, a name that also carries a known unit is in doubt and
+    gives None (time_S1_ms)."""
     text = unicodedata.normalize("NFKC", str(name))
-    found = []
+    in_bracket, bracket_known = [], False
     for match in _BRACKET_PARTS.finditer(text):
         content = next(g for g in match.groups() if g is not None).strip()
         unit = _BRACKET_UNIT.fullmatch(content)
-        if unit and (unit.group(1).lower() in unknown or unit.group(1).lower() in in_brackets):
-            found.append(unit.group(1).lower())
-    spoken = name_words(text)
+        if not unit:
+            continue
+        low = unit.group(1).lower()
+        if low in unknown or low in in_brackets:
+            in_bracket.append(unit.group(1))
+        elif low in unit_words:
+            bracket_known = True
+    if in_bracket and not bracket_known:
+        return in_bracket[0]
+    written = name_words(text, keep_case=True)
+    spoken = [w.lower() for w in written]
     start = next((i + 1 for i, w in enumerate(spoken) if w in words), 0)
-    found += [w for w in spoken[start:] if w in unknown]
+    found = in_bracket + [w for w, low in zip(written[start:], spoken[start:])
+                          if low in unknown and (low not in _LOWER_CASE_UNITS or w == low)]
+    if start and spoken[start:] == ["us"] and "us" in in_brackets:
+        found.append("us")
     if not found or any(w in unit_words for w in spoken[start:]):
         return None
     return found[0]
@@ -751,7 +774,7 @@ def layer_unit(params, key, col, words, unit_words, default, option, unknown=Non
         if bad:
             clash = (f", and --{option} is {unit}: the two contradict each other" if params.get(key)
                      else "")
-            raise TableError(f"column {col!r} is in {bad}, which the kit does not know{clash}. "
+            raise TableError(f"column {col!r} has the unit {bad!r}, which the kit does not know{clash}. "
                              f"Convert the column to a unit the kit knows ({unknown[2]}) and give "
                              f"--{option}, or rename the column so that its name carries no unit")
     claimed = column_unit(col, words, unit_words)
@@ -812,6 +835,10 @@ def check_layer_table(text, sep, params):
                 if not is_number_cell(cell):
                     unreadable[name] = (cell, line)
                     break
+    for option, given in (("t-col", params.get("t_col")), ("w-col", params.get("w_col"))):
+        if given and names.count(given) > 1:
+            raise TableError(f"column {given!r} occurs {names.count(given)} times in the header, "
+                             f"so --{option} cannot tell which one is meant. Rename all but one")
     t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"),
                                         text_cells, unreadable)
     layer_units(params, t_col, w_col)

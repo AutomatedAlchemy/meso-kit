@@ -536,9 +536,44 @@ def test_layer_fit_unit_the_kit_does_not_know_stops_before_a_run(env, tmp_path, 
     proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", *extra, check=2)
     out = proc.stderr
     name = next(c for c in header.split(",") if unit in c)
-    assert f"column '{name}' is in {unit}" in out and "Convert the column" in out
+    assert f"column '{name}' has the unit '{unit}'" in out and "Convert the column" in out
     assert "Traceback" not in out
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
+def test_layer_fit_temperature_column_with_a_longer_name_is_not_the_time(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("T_anneal (\u00b0C),hours,width_um\n600,2,8.7\n600,5,13.0\n600,12,21.2\n",
+                    encoding="utf-8")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    assert "cannot tell which column is the time" in proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+    data.write_text("T_anneal_C,t,width_um\n600,2,8.7\n600,5,13.0\n600,12,21.2\n")
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=0)
+    assert "time = 't'" in ok.stdout
+
+
+@pytest.mark.parametrize("header, option", [("time,width,width", "--w-col"),
+                                            ("time,time,width", "--t-col")])
+def test_layer_fit_option_naming_a_header_name_that_occurs_twice_stops(env, tmp_path, header, option):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text(f"{header}\n2,8.7,1\n5,13.0,1\n12,21.2,1\n")
+    name = header.split(",")[1 if option == "--w-col" else 0]
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", option, name, check=2)
+    assert f"column '{name}' occurs 2 times in the header" in proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
+@pytest.mark.parametrize("cell", [" NULL", " n.d.", " "])
+def test_layer_fit_option_naming_a_column_with_a_missing_mark_and_a_space_fits(env, tmp_path, cell):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text(f"time,width\n2,8.7\n3,{cell}\n5,13.0\n12,21.2\n")
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", "time",
+             "--w-col", "width", check=0)
+    assert "width = 'width'" in ok.stdout
 
 
 def test_layer_fit_does_not_take_a_temperature_column_as_the_time(env, tmp_path):
