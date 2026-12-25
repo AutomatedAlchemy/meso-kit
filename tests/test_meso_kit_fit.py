@@ -175,6 +175,16 @@ def test_layer_columns_by_whole_words_not_by_the_letter_t():
         assert mf.pick_layer_columns(_frame(**{wn: w, tn: t})) == (tn, wn)
 
 
+@pytest.mark.parametrize("name", ["T_C", "T_K", "T (K)", "T [\u00b0C]", "T_celsius"])
+def test_layer_columns_a_temperature_is_not_a_time(name):
+    df = _frame(**{name: [20, 30, 40], "hours": [1, 2, 3], "thickness_um": [4, 5, 6]})
+    with pytest.raises(ValueError, match="cannot tell which column is the time"):
+        mf.pick_layer_columns(df)
+    assert mf.pick_layer_columns(df, "hours")[0] == "hours"
+    with pytest.raises(mx.TableError, match="cannot tell which column is the time"):
+        mx.check_layer_table(f"{name},hours,thickness_um\n20,1,4\n30,2,5\n40,3,6\n", ",", {})
+
+
 def test_layer_columns_option_overrides_and_the_other_one_is_found():
     df = _frame(a=[1, 2, 3], b=[4, 5, 6], c=[7, 8, 9])
     assert mf.pick_layer_columns(df, "c", "a") == ("c", "a")

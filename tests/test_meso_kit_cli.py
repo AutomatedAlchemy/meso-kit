@@ -524,6 +524,18 @@ def test_layer_fit_unit_in_the_column_name_contradicting_the_default_stops(env, 
     assert "'Zeit_min' in min (--unit-t)" in ok.stdout
 
 
+def test_layer_fit_does_not_take_a_temperature_column_as_the_time(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("T_C,hours,thickness_um\n600,2,8.7\n600,5,13.0\n600,12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    assert "--t-col" in proc.stdout + proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", "hours",
+             "--unit-t", "h", check=0)
+    assert "time = 'hours'" in ok.stdout
+
+
 def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"

@@ -511,6 +511,16 @@ def has_word(name, words):
     return any(w in words for w in name_words(name))
 
 
+TEMPERATURE_UNIT_WORDS = ("c", "k", "celsius", "kelvin")
+
+
+def is_temperature_name(name):
+    """True for T_C, T_K, T (K), T [\u00b0C]: the letter t with a temperature unit next to it
+    is a temperature, not a time. The lone column t stays a time."""
+    found = name_words(name)
+    return "t" in found and any(w in TEMPERATURE_UNIT_WORDS for w in found)
+
+
 def column_unit(name, words, unit_words):
     """The unit that a column name carries ("Zeit_min" -> "min", "Dicke (um)" -> "um"), or
     None when it carries none or more than one. The first word of `words` is left out."""
@@ -550,7 +560,7 @@ def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=Non
     def choose(given, words, label, option):
         if given:
             return given
-        hits = [c for c in pool if has_word(c, words)]
+        hits = [c for c in pool if has_word(c, words) and not is_temperature_name(c)]
         plain = [c for c in hits if not is_transformed(c)]
         if len(plain) > 1:
             raise TableError(f"{label}: several columns fit ({', '.join(map(repr, plain))}); "
