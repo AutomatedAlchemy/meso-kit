@@ -162,9 +162,15 @@ write it, is read as the separator and not as data.
 
 A column that a fit does not use is not looked at, so sample names or sample numbers such as
 `1,5` or `1 200` there change nothing. When the kit has to guess a column (no name that
-fits, no option), it takes the columns that pandas reads as numbers first, as version
-0.1.0 did. A column with a kit mark (`-`, `n.d.`), a decimal comma or a thousands number
-is guessed only when no such column is left. The output names the columns it used, for
+fits, no option), it takes the first number column, for the concentration, D or width the first
+one after the position, temperature or time. It stops with exit 2 when that column is unclear
+and names the option that chooses (`--c-col`, `--D-col` and so on):
+
+- the column holds numbers and text (`<0.5`, `2 um`), also when another number column follows,
+- it has a kit mark (`-`, `n.d.`), a thousands number or a decimal comma in a table with decimal
+  points, and another number column without any of these follows (`x, c, no.` or `x, error, c`).
+
+Version 0.1.0 passed over such columns without a word. The output names the columns it used, for
 every method. A cell that is one group alone (`1.234`) is a decimal number, except in the
 case of whole numbers above.
 

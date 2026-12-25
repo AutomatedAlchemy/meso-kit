@@ -744,9 +744,12 @@ def test_arrhenius_fit_prints_the_columns_it_used(env, tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("scipy")
     pytest.importorskip("matplotlib")
-    data = tmp_path / "arr.csv"                  # a column that holds a kit mark is not a guess for D
+    data = tmp_path / "arr.csv"                  # the kit mark in err_pct leaves open which one is D
     data.write_text("T,err_pct,D\n800,5,1.2e-14\n850,-,4.1e-14\n900,5,1.1e-13\n950,5,2.9e-13\n"
                     "1000,5,6.5e-13\n")
-    text = cli(env, "diffusion", "fit", str(data), "--method", "arrhenius", "--unit-T", "C",
-               check=0).stdout
+    fit = ("diffusion", "fit", str(data), "--method", "arrhenius", "--unit-T", "C")
+    stopped = cli(env, *fit, check=2)
+    assert "column 'err_pct' ('-' in line 3) or column 'D' is meant" in stopped.stderr
+    assert "--D-col NAME" in stopped.stderr
+    text = cli(env, *fit, "--D-col", "D", check=0).stdout
     assert "columns: temperature = 'T' in C, D = 'D'" in text

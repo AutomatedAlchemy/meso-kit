@@ -202,7 +202,9 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
   `distance`, `depth`, `ort`, `abstand`), by the name `x` alone or with a length unit (`x_um`,
   `x [mm]`; not `x_Al`, that is a mole fraction), or by `pos` inside the name (`xpos`), else the
   first number column. The concentration is the first number column after it. The output names
-  both columns. `--x-col --c-col` choose.
+  both columns. `--x-col --c-col` choose (`--T-col --D-col` for `arrhenius`). When the first
+  number column is unclear (text such as `<0.5` in it, or a mark such as `n.d.` while another
+  number column follows), every fit stops with exit 2: ask the user which column is meant.
 - `diffusion fit --method layer` fits w^2 = k t to a table of anneal time t and layer width w:
   - Columns are found by a whole word in the name (`time`, `t`, `zeit`, `dauer`; `width`, `w`,
     `thickness`, `dicke`, `breite` and a few more), with a unit allowed (`Zeit_min`, `Dicke (um)`).

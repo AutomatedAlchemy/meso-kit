@@ -369,10 +369,60 @@ PROFILE = "x,{mid},c\n1,{a},0.9\n2,{b},0.8\n3,{a},0.5\n4,{a},0.2\n5,{a},0.1\n"
     ("erf", "Distance;Counts;Cu\n1;1 200;0.9\n2;1 300;0.8\n3;1 400;0.5\n4;1 500;0.2\n5;1 600;0.1\n",
      ";", ("Distance", "Cu")),
 ])
-def test_a_column_that_only_a_kit_mark_or_a_decimal_comma_makes_text_is_not_guessed(method, text, sep, names):
-    # version 0.1.0 skipped such a column when it looked for the second column; so does the fit
-    plan = mx.plan_fit(method, _table(text, sep), {})
-    assert plan.names == names
+def test_an_unclear_column_before_a_clear_one_stops_the_fit_and_the_option_chooses(method, text, sep, names):
+    # it could be the data (a value is missing) or not (version 0.1.0 passed over it without a word)
+    option = {"arrhenius": "D_col", "layer": "w_col"}.get(method, "c_col")
+    with pytest.raises(mx.TableError) as error:
+        mx.plan_fit(method, _table(text, sep), {})
+    unclear = _table(text, sep).names[1]
+    assert f"column '{unclear}' (" in str(error.value) and f"column '{names[1]}' is meant" in str(error.value)
+    assert f"--{option.replace('_', '-')} NAME" in str(error.value)
+    assert mx.plan_fit(method, _table(text, sep), {option: names[1]}).names == names
+
+
+@pytest.mark.parametrize("method, text, names", [
+    ("erf", "x;c;Nr\n0,0;1,0;1\n0,5;0,5;2\n1,0;0,1;3\n", ("x", "c")),
+    ("matano", "tiefe;c;counts\n0;9,908;1200\n10;9,5;1180\n20;8,7;1150\n", ("tiefe", "c")),
+    ("erf", "z_um;c;Nr\n0,0;1,0;1\n0,5;0,5;2\n1,0;0,1;3\n", ("z_um", "c")),
+    ("arrhenius", "T;D;n\n900;1,2e-13;3\n950;2,0e-13;4\n1000;4,1e-13;3\n", ("T", "D")),
+    ("layer", "t;d;Nr\n1,5;1,2;1\n4,5;2,2;2\n9,5;3,1;3\n", ("t", "d")),
+])
+def test_a_table_with_decimal_commas_gives_the_columns_of_the_same_table_with_points(method, text, names):
+    assert mx.plan_fit(method, _table(text, ";"), {}).names == names
+    assert mx.plan_fit(method, _table(text.replace(",", "."), ";"), {}).names == names
+
+
+@pytest.mark.parametrize("method, text, column, option", [
+    ("erf", "x,c,c2\n0,1,1\n1,<0.5,0.4\n2,0.1,0\n3,0,0\n", "c", "--c-col"),
+    ("arrhenius", "T,D,err\n900,1e-13,1\n950,x,2\n1000,4e-13,3\n", "D", "--D-col"),
+    ("layer", "time,d,err\n1,1,1\n4,2 um,2\n9,3,3\n", "d", "--w-col"),
+    ("erf", "z,c,Nr\n<1,1,1\n1,0.5,2\n2,0,3\n", "z", "--x-col"),
+    ("layer", "zeitpunkt,Nr,dicke\n1,1,1\n4 h,2,2\n9,3,3\n", "zeitpunkt", "--t-col"),
+])
+def test_a_bad_cell_stops_the_fit_also_when_another_number_column_follows(method, text, column, option):
+    with pytest.raises(mx.TableError, match=f"column '{column}' contains text .*{option} NAME"):
+        mx.plan_fit(method, _table(text), {})
+
+
+def test_a_file_that_starts_with_a_comment_line_is_not_told_to_choose_a_column():
+    with pytest.raises(mx.TableError, match="no numeric column found"):
+        mx.plan_fit("erf", _table("# measured by hand\nx;c\n0;1\n1;0.5\n2;0\n"), {})
+
+
+def test_a_missing_mark_in_the_data_does_not_make_the_sample_number_the_data():
+    text = "x,c,Nr\n0,1,1\n1,n.d.,2\n2,0.5,3\n3,0.2,4\n4,0,5\n"
+    with pytest.raises(mx.TableError, match=r"column 'c' \('n\.d\.' in line 3\) or column 'Nr' is meant"):
+        mx.plan_fit("erf", _table(text), {})
+    assert mx.plan_fit("erf", _table(text), {"c_col": "c"}).names == ("x", "c")
+    assert mx.plan_fit("erf", _table(text.replace("n.d.", "")), {}).names == ("x", "c")      # empty: clear
+
+
+def test_a_sheet_with_numbers_and_a_text_column_with_commas_is_not_german():
+    columns = [[0.0, 1.0, 2.0], ["1,1", "1,2", "1,3"], [0.9, 0.5, 0.1]]
+    with pytest.raises(mx.TableError, match="column 'Nr' .* or column 'c' is meant"):
+        mx.plan_fit("erf", mx.Table(["x", "Nr", "c"], columns), {})
+    german = mx.Table(["x", "c", "Nr"], [["0,0", "0,5", "1,0"], ["0,9", "0,5", "0,1"], ["1", "2", "3"]])
+    assert mx.plan_fit("erf", german, {}).names == ("x", "c")
 
 
 def test_a_guessed_column_with_kit_marks_is_still_taken_when_no_other_one_is_left():

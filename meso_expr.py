@@ -176,8 +176,8 @@ MISSING_MARKS = frozenset((
     "n.d.", "n.v.", "nd", "-", "--"))
 
 
-# What pandas reads as missing by itself, compared exactly (no case folding, no spaces). The public
-# version of the kit let pandas decide which columns hold numbers when it guessed a column. A
+# What pandas reads as missing by itself, compared exactly (no case folding, no spaces). Version
+# 0.1.0 of the kit let pandas decide which columns hold numbers when it guessed a column. A
 # column is a number column in that sense when it holds numbers and these marks only.
 PANDAS_MARKS = frozenset((
     "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN",
@@ -278,6 +278,7 @@ class Table:
         self.source = source
         self._state = {}
         self._plain = {}
+        self._german = None
 
     @classmethod
     def from_frame(cls, df, source="table"):
@@ -313,16 +314,27 @@ class Table:
         count, text = self.state(j)
         return text is None and count > 0
 
+    def german(self):
+        """True when the decimal sign of the whole table is the comma: a cell such as 0,5, none
+        such as 0.5, no number that is not a text (XLSX) and no comma as the separator."""
+        if self._german is None:
+            cells = [cell for column in self.columns for cell in column]
+            kinds = {cell_kind(cell) for cell in cells if isinstance(cell, str)}
+            self._german = (self.sep != "," and "comma" in kinds and "point" not in kinds and all(
+                isinstance(cell, str) or cell_kind(cell) in (None, "missing") for cell in cells))
+        return self._german
+
     def plain(self, j):
-        """True when pandas would read column j as numbers, as version 0.1.0 of the kit
-        tested it: every cell is a number (decimal point, inf) or one of PANDAS_MARKS, and one
-        is a number. A column with a decimal comma, a thousands number or a mark of the kit
-        (n.d., -) is not plain. Guessing a column prefers the plain ones."""
+        """True when column j holds nothing but numbers and marks that pandas reads as missing
+        (PANDAS_MARKS), and one is a number. A column with a thousands number or a mark of the
+        kit (n.d., -) is not plain, and one with a decimal comma only when the whole table is
+        written with decimal commas (german). A guess takes the first column if it is plain."""
         if j not in self._plain:
             ok = True
             for cell in self.columns[j]:
                 if isinstance(cell, str):
-                    ok = cell in PANDAS_MARKS or cell_kind(cell) in ("plain", "point", "inf")
+                    ok = cell in PANDAS_MARKS or cell_kind(cell) in ("plain", "point", "inf") or (
+                        cell_kind(cell) == "comma" and self.german())
                 else:
                     ok = cell_kind(cell) in ("plain", "missing")
                 if not ok:
@@ -413,9 +425,9 @@ def is_excel_file(path):
 
 def read_table(path):
     """The Table of a CSV file. The separator is ';' if the first line has one, else a tab if
-    it has one (one at the edge of a line with commas does not count), else ','. With ';' or a tab the numbers may have a decimal comma. A UTF-8 byte
-    order mark, Windows line ends and a first line `sep=;` as some Excel exports write it are
-    accepted. Raises TableError for a file that is not UTF-8, empty or ragged. Which numbers
+    it has one (one at the edge of a line with commas does not count), else ','. With ';' or a
+    tab the numbers may have a decimal comma. A UTF-8 byte order mark, Windows line ends and a
+    first line `sep=;` as some Excel exports write it are accepted. Raises TableError for a file that is not UTF-8, empty or ragged. Which numbers
     can be read is decided for the columns that a fit uses (plan_fit), not here."""
     with open(path, "rb") as handle:
         raw = handle.read()
@@ -771,9 +783,19 @@ class TextCellError(TableError):
     """A column of measured values holds a cell that is no number."""
 
 
-def _text_error(name, text):
+def _text_error(name, text, option=None):
     cell, line = text
-    return TextCellError(f"column {name!r} contains text ({cell!r} in line {line}); {_TEXT_ADVICE}")
+    choose = f", or choose the column with {option} NAME" if option else ""
+    return TextCellError(f"column {name!r} contains text ({cell!r} in line {line}); {_TEXT_ADVICE}{choose}")
+
+
+def _unclear_error(table, j, other, option):
+    """The TextCellError for a column j that is numeric but not plain, with another one behind it."""
+    i, cell = next((i, cell) for i, cell in enumerate(table.columns[j]) if isinstance(cell, str)
+                   and cell not in PANDAS_MARKS and cell_kind(cell) not in ("plain", "point", "inf"))
+    choose = f"Choose one with {option} NAME" if option else "Choose one by its name"
+    return TextCellError(f"cannot tell whether column {table.names[j]!r} ({cell.strip()!r} in line "
+                         f"{table.line(i)}) or column {table.names[other]!r} is meant. {choose}")
 
 
 def _holds_numbers_and_text(table, j):
@@ -800,17 +822,17 @@ def lookup_column(table, name):
     return j
 
 
-def pick_column(table, name=None, after=None, hint=None, skip=(), before_another=False):
+def pick_column(table, name=None, after=None, hint=None, skip=(), before_another=False, option=None):
     """Index of the column called `name`; else of the first column whose name contains `hint`
     (a numeric one; a column with text in it that fits the hint is a TableError); else of the
-    first numeric column with more than two numbers after column `after`, else the first one
-    before it, unless a column after `after` holds numbers and text (TableError). A column that
-    pandas reads as numbers (Table.plain) comes before a column that holds kit marks or decimal
-    commas: version 0.1.0 skipped the second kind, and so does this guess while a plain column
-    is left. With before_another, the first column of a pair
-    (no `after`) counts as plain only when a plain column follows it, so that a position column
-    with a missing mark is still taken as the position when the concentration is the only plain
-    column. The columns in `skip` do not count. TableError when there is none."""
+    first column with more than two numbers after column `after`, else before it.
+    The first column counts. It is not passed over for a later one when it is unclear, the fit
+    stops then: a column with numbers and text is a TextCellError, and so is a column that is
+    numeric but not plain (Table.plain: a mark such as n.d., a decimal comma among decimal
+    points) with a plain column behind it. With before_another (the first column of a pair, no
+    `after`) one plain column behind it is the second of the pair, and only two are unclear.
+    The columns in `skip` do not count. `option` is the option that chooses the column, for the
+    message. TableError when there is none."""
     if name:
         return lookup_column(table, name)
     columns = [j for j in range(len(table.names)) if j not in skip]
@@ -820,29 +842,22 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
             if table.numeric(j):
                 return j
             if _holds_numbers_and_text(table, j):     # the next hit is another quantity
-                raise _text_error(table.names[j], table.state(j)[1])
+                raise _text_error(table.names[j], table.state(j)[1], option)
         for j in hits:
             if table.state(j)[1]:
-                raise _text_error(table.names[j], table.state(j)[1])
+                raise _text_error(table.names[j], table.state(j)[1], option)
     start = after + 1 if after is not None else 0
-    n = len(table.names)
-
-    def plain(j):
-        return table.plain(j) and not (before_another and after is None and not any(
-            k not in skip and table.plain(k) and table.state(k)[0] > 2 for k in range(j + 1, n)))
-
-    tests = (plain, table.numeric)
-    for part in (list(range(start, len(table.names))), list(range(max(start - 1, 0)))):
-        for test in tests:
-            for j in part:
-                if j not in skip and test(j) and table.state(j)[0] > 2:
-                    return j
-        for j in part:                                # not an earlier column instead of a bad one
-            if after is not None and j not in skip and _holds_numbers_and_text(table, j):
-                raise _text_error(table.names[j], table.state(j)[1])
-    for j in list(range(start, len(table.names))) + list(range(max(start - 1, 0))):
-        if j not in skip and table.state(j)[1] and table.state(j)[0]:
-            raise _text_error(table.names[j], table.state(j)[1])      # numbers and text: name the cell
+    allowed = 1 if before_another and after is None else 0
+    for part in ([j for j in columns if j >= start], [j for j in columns if j < start - 1]):
+        for i, j in enumerate(part):
+            if len(table.names) > 1 and _holds_numbers_and_text(table, j):
+                raise _text_error(table.names[j], table.state(j)[1], option)
+            if not table.numeric(j) or table.state(j)[0] <= 2:
+                continue
+            behind = [k for k in part[i + 1:] if table.plain(k) and table.state(k)[0] > 2]
+            if not table.plain(j) and len(behind) > allowed:
+                raise _unclear_error(table, j, behind[0], option)
+            return j
     raise TableError(f"no numeric column found; columns: {table.names}")
 
 
@@ -884,7 +899,7 @@ def choose_layer_columns(table, t_name=None, w_name=None):
         if not plain:
             unusable = text_column(words)
             if unusable is not None and _holds_numbers_and_text(table, unusable):
-                raise _text_error(names[unusable], table.state(unusable)[1])
+                raise _text_error(names[unusable], table.state(unusable)[1], option)
         return plain[0] if plain else None
 
     t_col = choose(given[0], "t", LAYER_T_WORDS, "time column", "--t-col")
@@ -898,10 +913,12 @@ def choose_layer_columns(table, t_name=None, w_name=None):
     # and a width alone does not tell which column is the time.
     temps = {j for j in range(len(names)) if is_temperature_name(names[j])}
     texts = {j for j in range(len(names)) if table.state(j)[1]}
+    names_only = {j for j in texts if not _holds_numbers_and_text(table, j)}   # sample names
     what = "time"
     try:
         if t_col is None:
-            t_col = pick_column(table, hint="t", skip=temps | texts, before_another=w_col is None)
+            t_col = pick_column(table, hint="t", skip=temps | names_only, option="--t-col",
+                                before_another=w_col is None)
             if t_col == w_col:                # the width alone does not tell which one is the time
                 raise TableError("no time")
             others = [j for j in range(len(names)) if j not in temps | texts | {t_col, w_col}
@@ -910,7 +927,7 @@ def choose_layer_columns(table, t_name=None, w_name=None):
                 raise TableError("no time")   # a t in a name (batch, Start) does not make it the time
         what = "width"
         if w_col is None:
-            w_col = pick_column(table, after=t_col, skip=temps | {t_col})
+            w_col = pick_column(table, after=t_col, skip=temps | {t_col}, option="--w-col")
     except TextCellError:
         raise
     except TableError:
@@ -960,7 +977,7 @@ def choose_x_column(table, name=None):
         text = table.state(j)[1]                     # column of names (Ort: Lab A) next to the data
         if (text and (has_word(label, PROFILE_X_WORDS) or is_x_name(label))
                 and (len(numeric) < 2 or _holds_numbers_and_text(table, j))):
-            raise _text_error(label, text)
+            raise _text_error(label, text, "--x-col")
     return None
 
 
@@ -1025,14 +1042,15 @@ def plan_fit(method, table, params):
     if method in ("erf", "matano"):
         a = choose_x_column(table, params.get("x_col"))
         if a is None:
-            a = pick_column(table, before_another=not params.get("c_col"))
-        b = pick_column(table, params.get("c_col"), after=a)
+            a = pick_column(table, before_another=not params.get("c_col"), option="--x-col")
+        b = pick_column(table, params.get("c_col"), after=a, option="--c-col")
     elif method == "layer":
         a, b = choose_layer_columns(table, params.get("t_col"), params.get("w_col"))
         units = layer_units(params, table.names[a], table.names[b])
     else:
-        a = pick_column(table, params.get("T_col"), hint="t", before_another=not params.get("D_col"))
-        b = pick_column(table, params.get("D_col"), after=a)
+        a = pick_column(table, params.get("T_col"), hint="t", option="--T-col",
+                        before_another=not params.get("D_col"))
+        b = pick_column(table, params.get("D_col"), after=a, option="--D-col")
     if a == b:
         options = {"erf": ("x_col", "c_col"), "matano": ("x_col", "c_col"), "layer": ("t_col", "w_col"),
                    "arrhenius": ("T_col", "D_col")}[method]
