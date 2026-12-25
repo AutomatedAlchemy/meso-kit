@@ -191,7 +191,9 @@ Columns and units:
 - The time column is the one whose name has the word `time`, `t`, `zeit`, `duration`, `dauer`, `glühzeit`, `auslagerungszeit` or
   `haltezeit`.
   The width column has `width`, `w`, `thickness`, `layer`, `dicke`, `breite` or `schichtdicke`.
-  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). If the kit cannot tell, it stops and
+  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). A `t` with a temperature unit right
+  after it (`T_C`, `T (K)`) is a temperature, not the time; a name such as `t (h) at 500 C`
+  is still a time. If the kit cannot tell, it stops and
   names the columns it found. Choose them with `--t-col NAME --w-col NAME`. A name with a power
   or a root (`w^2`, `sqrt time`, `t^0.5`) is never taken as time or width. A row of units under
   the header makes the column text: the kit names the cell and asks you to remove the row.

@@ -13,6 +13,7 @@ import io
 import math
 import os
 import re
+import unicodedata
 
 ALLOWED_FUNCS = ("exp", "log", "sqrt")
 MAX_EXPONENT = 100.0      # |exponent| of ** must be a number up to this size
@@ -535,13 +536,26 @@ def has_word(name, words):
 
 
 TEMPERATURE_UNIT_WORDS = ("c", "k", "celsius", "kelvin")
+_TEMPERATURE_FILLERS = ("deg", "degree", "degrees", "grad", "in")
 
 
 def is_temperature_name(name):
-    """True for T_C, T_K, T (K), T [\u00b0C]: the letter t with a temperature unit next to it
-    is a temperature, not a time. The lone column t stays a time."""
-    found = name_words(name)
-    return "t" in found and any(w in TEMPERATURE_UNIT_WORDS for w in found)
+    """True for T_C, T_K, T (K), T [\u00b0C], T [\u2103]: the letter t with a temperature unit
+    directly after it (only deg, degree or in may stand between) is a temperature, not a
+    time. The lone column t stays a time. A name with another time word or a time unit
+    (t (h) at 500 C, Time t (min) 900C) is a time that names the anneal temperature."""
+    found = name_words(unicodedata.normalize("NFKC", str(name)))
+    if any(w in LAYER_T_WORDS and w != "t" or w in TIME_UNIT_WORDS for w in found):
+        return False
+    for i, w in enumerate(found):
+        if w != "t":
+            continue
+        j = i + 1
+        while j < len(found) and found[j] in _TEMPERATURE_FILLERS:
+            j += 1
+        if j < len(found) and found[j] in TEMPERATURE_UNIT_WORDS:
+            return True
+    return False
 
 
 def column_unit(name, words, unit_words):
@@ -600,7 +614,8 @@ def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=Non
                              f"columns found: {list(cols)}")
         if not plain:
             for c in cols:
-                if c not in numeric and c not in (t_name, w_name) and has_word(c, words):
+                if (c not in numeric and c not in (t_name, w_name) and has_word(c, words)
+                        and not is_temperature_name(c)):
                     cell, line = (text_cells or {}).get(c, (None, None))
                     where = f" ({cell!r} in line {line})" if cell is not None else ""
                     raise TableError(f"column {c!r} contains text{where}; the fit needs numbers "

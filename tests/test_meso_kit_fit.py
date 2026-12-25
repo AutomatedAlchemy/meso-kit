@@ -185,6 +185,32 @@ def test_layer_columns_a_temperature_is_not_a_time(name):
         mx.check_layer_table(f"{name},hours,thickness_um\n20,1,4\n30,2,5\n40,3,6\n", ",", {})
 
 
+@pytest.mark.parametrize("name, unit", [("t (h) at 500 C", "h"), ("t_h_500C", "h"),
+                                         ("Time t (min) 900C", "min"), ("time_500C", "s"),
+                                         ("t [s] at 300 K", "s")])
+def test_layer_columns_a_time_that_names_the_anneal_temperature_is_still_a_time(name, unit):
+    assert not mx.is_temperature_name(name)
+    df = _frame(**{name: [1, 2, 3], "thickness_um": [4, 5, 6]})
+    assert mf.pick_layer_columns(df)[0] == name
+    text = f"{name},thickness_um\n1,4\n2,5\n3,6\n"
+    mx.check_layer_table(text, ",", {"unit_t": unit})
+
+
+@pytest.mark.parametrize("name", ["T [\u2103]", "T_\u2103", "T (\u212a)", "T_degC", "T/K", "T in K",
+                                  "t_deg_C"])
+def test_is_temperature_name_with_one_character_units_and_degrees(name):
+    assert mx.is_temperature_name(name)
+
+
+def test_layer_columns_a_text_column_with_a_temperature_name_is_not_the_time():
+    df = _frame(T_C=["\u00b0C", "600", "700"], hours=[1, 2, 3], thickness_um=[4, 5, 6])
+    with pytest.raises(ValueError, match="cannot tell which column is the time"):
+        mf.pick_layer_columns(df)
+    text = "T_C,hours,thickness_um\n\u00b0C,1,4\n600,2,5\n700,3,6\n"
+    with pytest.raises(mx.TableError, match="cannot tell which column is the time"):
+        mx.check_layer_table(text, ",", {})
+
+
 def test_layer_columns_option_naming_a_text_column_stops():
     df = _frame(time=[1, 2, 3], width=[4, 5, 6], note=["a", "b", "c"])
     for kwargs in ({"t_name": "note"}, {"w_name": "note"}):

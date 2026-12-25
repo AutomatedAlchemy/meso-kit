@@ -206,6 +206,7 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
 - `diffusion fit --method layer` fits w^2 = k t to a table of anneal time t and layer width w:
   - Columns are found by a whole word in the name (`time`, `t`, `zeit`, `dauer`; `width`, `w`,
     `thickness`, `dicke`, `breite` and a few more), with a unit allowed (`Zeit_min`, `Dicke (um)`).
+    A `t` with a temperature unit right after it (`T_C`, `T (K)`) is a temperature, not the time.
     If that does not decide, the fit stops and names the columns (exit 2 for a CSV; an XLSX table
     fails in the run with the same message, exit 1 and a failed run folder). Then give
     `--t-col NAME --w-col NAME`. Spaces around header names are ignored. Two names that differ
