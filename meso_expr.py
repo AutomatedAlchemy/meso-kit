@@ -345,8 +345,10 @@ def read_table_text(path):
             [c.strip().replace(",", ".") if i and j in numeric and _cell_kind(c) == "comma"
              else c for j, c in enumerate(r)])
         # blank lines stay blank, so that a message can name the line of the file
-        out.write("\n" * max(0, line - done - piece.getvalue().count("\n")) + piece.getvalue())
-        done = out.getvalue().count("\n")
+        written = piece.getvalue()
+        pad = max(0, line - done - written.count("\n"))
+        out.write("\n" * pad + written)
+        done += pad + written.count("\n")
     return out.getvalue(), sep, decimal
 
 

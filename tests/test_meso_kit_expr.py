@@ -2,6 +2,7 @@
 import importlib.util
 import math
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -155,6 +156,17 @@ def test_init_file_skips_rows_of_empty_cells(tmp_path):
     assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
     path.write_text("x,c\n0,1\n,,\n1,0\n,,\n", encoding="utf-8")
     assert mx.read_numeric_table(path)[0] == [[0.0, 1.0], [1.0, 0.0]]
+
+
+def test_decimal_comma_table_time_grows_with_the_rows_not_with_their_square(tmp_path):
+    path = tmp_path / "big.csv"
+    n = 40000
+    path.write_text("time;width\n" + "".join(f"{i};{i * 0.5:.3f}\n".replace(".", ",") for i in range(n)),
+                    encoding="utf-8")
+    start = time.perf_counter()
+    text, sep, decimal = mx.read_table_text(path)
+    assert time.perf_counter() - start < 3.0          # 12 s when every row copied the whole output
+    assert decimal == "," and len(text.splitlines()) == n + 1 and text.splitlines()[2] == "1;0.500"
 
 
 def test_text_cell_in_a_column_of_decimal_comma_numbers_is_named(tmp_path):
