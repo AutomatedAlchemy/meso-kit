@@ -256,6 +256,18 @@ def check_text_in_number_columns(rows, names=None, lines=None):
                              f"(n.d. and n.v. also mark a missing value)")
 
 
+def check_header_names(names, source):
+    """Raises a TableError when two header names are the same once the spaces around them are
+    removed (the fits ignore those spaces). `source` is the file name for the message."""
+    seen = {}
+    for raw in names:
+        key = raw.strip() if isinstance(raw, str) else raw
+        if key in seen:
+            raise TableError(f"{source}: the columns {seen[key]!r} and {raw!r} have the same name "
+                             f"without the spaces around it; rename one of them")
+        seen[key] = raw
+
+
 def sep_name(sep):
     return {"\t": "tab", ",": "comma", ";": "semicolon", " ": "space"}.get(sep, repr(sep))
 
@@ -305,6 +317,7 @@ def read_table_text(path):
             f"{name}: a row has more values than the header ({width}). If the numbers have "
             f"a decimal comma, the comma cannot also be the separator; save the table with "
             f"';' or a tab as separator")
+    check_header_names(rows[0] if rows else [], name)
     try:
         check_text_in_number_columns(rows[1:], rows[0] if rows else None, lines[1:])
         decimal, numeric = check_columns(rows[1:], rows[0] if rows else None,

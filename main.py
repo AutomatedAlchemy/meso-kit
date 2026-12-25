@@ -583,6 +583,9 @@ def cmd_fit(args):
             handle.read(1)
     except OSError as exc:
         raise UsageError(f"{args.data}: cannot be read ({exc.strerror})") from None
+    for opt in ("x_col", "c_col", "t_col", "w_col", "T_col", "D_col"):
+        if getattr(args, opt) is not None:           # the worker ignores spaces around header names
+            setattr(args, opt, getattr(args, opt).strip())
     if not mx.is_excel_file(data):
         try:
             text, sep, decimal = mx.read_table_text(data)

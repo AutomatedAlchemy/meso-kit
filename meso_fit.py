@@ -56,12 +56,21 @@ def read_tables(path, sheets=None):
             if missing:
                 raise ValueError(f"sheet(s) {missing} not in {os.path.basename(path)}; "
                                  f"sheets: {names}")
-        return {name: book[name] for name in wanted}
+        return {name: _strip_header(book[name], f"{os.path.basename(path)}, sheet {name}")
+                for name in wanted}
     if sheets and list(sheets) not in (["all"],):
         raise ValueError("--sheet only applies to XLSX files")
     text, sep, _ = mx.read_table_text(path)
-    return {os.path.splitext(os.path.basename(path))[0]: pd.read_csv(io.StringIO(text), sep=sep,
-                                                                        na_values=mx.missing_marks())}
+    table = pd.read_csv(io.StringIO(text), sep=sep, na_values=mx.missing_marks())
+    return {os.path.splitext(os.path.basename(path))[0]: _strip_header(table, os.path.basename(path))}
+
+
+def _strip_header(df, source):
+    """df with the spaces around the column names removed, so that the names in --t-col and the
+    like are compared without them. Two names that become equal are a TableError."""
+    mx.check_header_names(list(df.columns), source)
+    df.columns = [c.strip() if isinstance(c, str) else c for c in df.columns]
+    return df
 
 
 def pick_column(df, name, after=None, hint=None):

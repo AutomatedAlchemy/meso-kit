@@ -385,6 +385,29 @@ def test_layer_fit_k_and_d_unchanged_by_the_exponent():
     assert fit["D_se_m2_s"] == pytest.approx(fit["k_se_m2_s"] / 7.2, rel=1e-14)
 
 
+def test_spaces_around_header_names_are_ignored_in_the_worker(tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("matplotlib")
+    path = tmp_path / "layer.csv"
+    path.write_text(" time , width \n2,8.7\n5,13.0\n12,21.2\n", encoding="utf-8")
+    (_, df), = mf.read_tables(path).items()
+    assert list(df.columns) == ["time", "width"]
+    out = tmp_path / "out"
+    out.mkdir()
+    values, _, _ = mf.run({"method": "layer", "t_col": "time", "w_col": "width"}, str(path), str(out))
+    assert (values["t_col"], values["w_col"]) == ("time", "width")
+
+
+def test_two_header_names_that_are_equal_after_stripping_are_refused(tmp_path):
+    pytest.importorskip("pandas")
+    path = tmp_path / "dup.csv"
+    path.write_text("time, time,width\n2,2,8.7\n5,5,13.0\n", encoding="utf-8")
+    with pytest.raises(mx.TableError, match=r"dup.csv: the columns 'time' and ' time' have the same name"):
+        mf.read_tables(path)
+    with pytest.raises(mx.TableError, match="have the same name"):
+        mx.read_table_text(path)
+
+
 def test_run_layer_from_csv_with_units_in_the_names(tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("matplotlib")

@@ -547,6 +547,37 @@ def test_layer_fit_option_naming_a_text_column_stops_before_a_run(env, tmp_path,
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
 
 
+def test_layer_fit_header_with_spaces_and_options_with_or_without_them(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("time, width\n2,8.7\n5,13.0\n12,21.2\n")
+    for t_name, w_name in (("time", "width"), ("time", " width")):
+        ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", t_name,
+                 "--w-col", w_name, check=0)
+        assert "time = 'time'" in ok.stdout and "width = 'width'" in ok.stdout
+
+
+def test_profile_fit_header_with_spaces_and_options_with_or_without_them(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    data = tmp_path / "profile.csv"
+    from math import erfc, sqrt
+    rows = "".join(f"{x},{0.5 * erfc(x * 1e-6 / (2 * sqrt(1e-14 * 3600)))}\n" for x in range(0, 40, 2))
+    data.write_text("pos, conc\n" + rows)
+    for c_name in ("conc", " conc"):
+        ok = cli(env, "diffusion", "fit", str(data), "--method", "erf", "--unit-x", "um", "--time", "1h",
+                 "--x-col", "pos ", "--c-col", c_name, check=0)
+        assert "position = 'pos'" in ok.stdout and "concentration = 'conc'" in ok.stdout
+
+
+def test_layer_fit_two_header_names_equal_after_stripping_stop_with_exit_2(env, tmp_path):
+    data = tmp_path / "layer.csv"
+    data.write_text("time, time,width\n2,2,8.7\n5,5,13.0\n12,12,21.2\n")
+    proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
+    assert "have the same name" in proc.stderr and "Traceback" not in proc.stderr
+    assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
 def test_layer_fit_unclear_columns_stop_with_the_options(env, tmp_path):
     pytest.importorskip("pandas")
     data = tmp_path / "layer.csv"
