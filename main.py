@@ -208,6 +208,11 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
     `thickness`, `dicke`, `breite` and a few more), with a unit allowed (`Zeit_min`, `Dicke (um)`).
     A `t` with a temperature unit after it (`T_C`, `T (K)`, `T_anneal (°C)`) is a temperature, not
     the time (`t at 500 C` is a time).
+    Temperature, Temperatur, Temp and a name whose only unit is °C or K are temperatures. A letter
+    with a digit after it (`t_S1`, `width M1`) is a sample label, not a unit. When a width has a
+    name but no column has a time word, the first column with a `t` in its name is the time only if
+    no other number column is left (`batch,hours,thickness` stops); read the printed `columns:`
+    line and check it against the table.
     If that does not decide, the fit stops and names the columns (exit 2 for a CSV; an XLSX table
     fails in the run with the same message, exit 1 and a failed run folder). Then give
     `--t-col NAME --w-col NAME`. Spaces around header names are ignored. Two names that differ
@@ -464,8 +469,10 @@ def format_fit(result):
         return "\n".join(lines)
     if method == "layer":
         return format_layer(v)
+    unit_T = result.get("params", {}).get("unit_T") or "K"
     return (f"Arrhenius: Q = {_g(v.get('Q_kJ_mol'), '.1f')} +- {_g(v.get('Q_se_kJ_mol'), '.2g')} kJ/mol, "
-            f"D0 = {_g(v.get('D0_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}")
+            f"D0 = {_g(v.get('D0_m2_s'))} m2/s, R2 = {_g(v.get('r2'))}\n"
+            f"columns: temperature = '{v.get('T_col')}' in {unit_T}, D = '{v.get('D_col')}'")
 
 
 def format_phasefield(result):

@@ -347,3 +347,134 @@ def test_layer_columns_without_a_known_name_are_the_ones_the_fits_always_took():
 def test_a_table_where_a_fit_would_use_a_wrong_column_is_refused_before_the_run(method, header, options, message):
     with pytest.raises(mx.TableError, match=message):
         mx.plan_fit(method, mx._parse_table(header, ",", "t.csv"), options)
+
+
+# ── columns that origin skipped, sample labels, temperature words, the layer fallback ──
+
+def _table(text, sep=","):
+    return mx._parse_table(text, sep, "t.csv")
+
+
+PROFILE = "x,{mid},c\n1,{a},0.9\n2,{b},0.8\n3,{a},0.5\n4,{a},0.2\n5,{a},0.1\n"
+
+
+@pytest.mark.parametrize("method, text, sep, names", [
+    ("erf", "x,err,c\n1,0.1,0.9\n2,-,0.8\n3,0.1,0.5\n4,0.1,0.2\n5,0.1,0.1\n", ",", ("x", "c")),
+    ("matano", "x,err,c\n1,0.1,0.9\n2,n.d.,0.8\n3,0.1,0.5\n4,0.1,0.2\n5,0.1,0.1\n", ",", ("x", "c")),
+    ("arrhenius", "T,err_pct,D\n800,5,1e-14\n850,-,2e-14\n900,5,5e-14\n950,5,1e-13\n", ",", ("T", "D")),
+    ("layer", "time,rough,d\n1,n.d.,1\n4,3,2\n9,3,3\n16,3,4\n25,3,5\n", ",", ("time", "d")),
+    ("erf", "x;Nr;c\n1;1,1;0.9\n2;1,2;0.8\n3;1,3;0.5\n4;1,4;0.2\n5;1,5;0.1\n", ";", ("x", "c")),
+    ("erf", 'Distance,Counts,Cu\n1,"1,200",0.9\n2,"1,300",0.8\n3,"1,400",0.5\n4,"1,500",0.2\n5,"1,600",0.1\n',
+     ",", ("Distance", "Cu")),
+    ("erf", "Distance;Counts;Cu\n1;1 200;0.9\n2;1 300;0.8\n3;1 400;0.5\n4;1 500;0.2\n5;1 600;0.1\n",
+     ";", ("Distance", "Cu")),
+])
+def test_a_column_that_only_a_kit_mark_or_a_decimal_comma_makes_text_is_not_guessed(method, text, sep, names):
+    # the public version skipped such a column when it looked for the second column; so does the fit
+    plan = mx.plan_fit(method, _table(text, sep), {})
+    assert plan.names == names
+
+
+def test_a_guessed_column_with_kit_marks_is_still_taken_when_no_other_one_is_left():
+    plan = mx.plan_fit("erf", _table("x,c\n1,0.9\n2,n.d.\n3,0.5\n4,0.2\n5,0.1\n"), {})
+    assert plan.names == ("x", "c")
+    plan = mx.plan_fit("erf", _table("x;c\n1;0,9\n2;0,8\n3;0,5\n4;0,2\n5;0,1\n", ";"), {})
+    assert (plan.names, plan.decimal) == (("x", "c"), ",")
+
+
+def test_a_sample_label_is_not_a_unit():
+    for name in ("t_S1", "time S1", "time D2", "Zeit H3"):
+        assert mx.column_unit(name, mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) is None, name
+    for name in ("width M1", "w_M2", "Dicke M1"):
+        assert mx.column_unit(name, mx.LAYER_W_WORDS, mx.LENGTH_UNIT_WORDS) is None, name
+    assert mx.column_unit("time S1 (h)", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "h"
+    assert mx.column_unit("time (min) S1", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "min"
+    assert mx.column_unit("time_min", mx.LAYER_T_WORDS, mx.TIME_UNIT_WORDS) == "min"
+
+
+@pytest.mark.parametrize("header, options", [
+    ("t_S1,w_S1", {"unit_t": "min"}), ("t_S1,w_S1", {"unit_t": "min", "t_col": "t_S1", "w_col": "w_S1"}),
+    ("time S1,width", {"unit_t": "h"}), ("time D2,width", {}), ("time,width M1", {}),
+    ("time S1 (h),width", {"unit_t": "h"}),
+])
+def test_layer_names_with_a_sample_label_are_read_like_the_public_version(header, options):
+    plan = mx.plan_fit("layer", _table(header + "\n1,1\n4,2\n9,3\n16,4\n"), options)
+    assert plan.names == tuple(header.split(","))
+
+
+def test_layer_time_with_a_unit_in_brackets_and_a_sample_label_contradicts_the_default():
+    with pytest.raises(mx.TableError, match="column 'time S1 \\(h\\)' is in h, but --unit-t is s"):
+        mx.plan_fit("layer", _table("time S1 (h),width\n1,1\n4,2\n9,3\n"), {})
+
+
+@pytest.mark.parametrize("name", ["Temperature", "Temperatur", "Temp", "Temperature (\u00b0C)",
+                                  "Temperatur [K]", "Ofen (\u00b0C)", "Ofen [K]", "temps", "T/\u00b0C"])
+def test_written_out_temperature_names_are_temperatures(name):
+    assert mx.is_temperature_name(name)
+
+
+@pytest.mark.parametrize("name", ["time", "Temperatur Zeit", "t (h) at 500 C", "thickness (um)",
+                                  "Time t (min) 900C", "width", "Zeit [min]", "Dicke (C)"])
+def test_other_names_are_not_temperatures(name):
+    assert not mx.is_temperature_name(name)
+
+
+@pytest.mark.parametrize("header, sep, options, names", [
+    ("Temperatur;Stunden;Dicke", ";", {"unit_t": "h"}, ("Stunden", "Dicke")),
+    ("t_h,Temperature,d_um", ",", {"unit_t": "h"}, ("t_h", "d_um")),
+    ("Time,Temp,thickness", ",", {}, ("Time", "thickness")),
+])
+def test_a_written_out_temperature_column_is_neither_the_time_nor_the_width(header, sep, options, names):
+    rows = [[800, 1, 1], [800, 4, 2], [800, 9, 3], [800, 16, 4]]
+    if header.startswith("t_h") or header.startswith("Time"):
+        rows = [[1, 800, 1], [4, 800, 2], [9, 800, 3], [16, 800, 4]]
+    text = header + "\n" + "".join(sep.join(map(str, r)) + "\n" for r in rows)
+    assert mx.plan_fit("layer", _table(text, sep), options).names == names
+
+
+def test_a_temperature_column_with_a_written_out_name_does_not_become_the_time():
+    text = "Temperature (\u00b0C),hours,thickness (um)\n800,1,1\n800,4,2\n800,9,3\n800,16,4\n"
+    with pytest.raises(mx.TableError, match="cannot tell which column is the time"):
+        mx.plan_fit("layer", _table(text), {})
+
+
+@pytest.mark.parametrize("header", ["batch,hours,thickness", "Start,min,Dicke"])
+def test_a_width_alone_does_not_make_a_column_with_a_t_in_its_name_the_time(header):
+    text = header + "\n1,1,1\n2,4,2\n3,9,3\n4,16,4\n"
+    with pytest.raises(mx.TableError, match="cannot tell which column is the time") as info:
+        mx.plan_fit("layer", _table(text), {})
+    assert "--t-col" in str(info.value)
+    first = header.split(",")[0]
+    assert mx.plan_fit("layer", _table(text), {"t_col": first}).names[0] == first
+
+
+def test_a_width_and_one_column_with_a_t_in_its_name_is_read_as_before():
+    plan = mx.plan_fit("layer", _table("batch,thickness\n1,1\n2,2\n3,3\n"), {})
+    assert plan.names == ("batch", "thickness")
+
+
+def test_a_time_name_that_holds_a_width_word_is_the_time_not_a_second_width():
+    plan = mx.plan_fit("layer", _table("layer time,width\n1,1\n4,2\n9,3\n16,4\n"), {})
+    assert plan.names == ("layer time", "width")
+    plan = mx.plan_fit("layer", _table("width,layer time\n1,1\n2,4\n3,9\n4,16\n"), {})
+    assert plan.names == ("layer time", "width")
+
+
+def test_a_first_line_of_spaces_before_the_header_is_skipped(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("   \nx,c\n1,0.9\n2,0.8\n3,0.5\n", encoding="utf-8")
+    table = mx.read_table(path)
+    assert table.names == ["x", "c"] and table.line(0) == 3
+    assert mx.plan_fit("erf", table, {}).names == ("x", "c")
+
+
+def test_one_column_given_by_an_option_and_no_other_one_asks_for_the_other_option():
+    with pytest.raises(mx.TableError, match=r"--c-col.*'c'.*--x-col") as info:
+        mx.plan_fit("erf", _table("c,z\n0.9,1\n0.8,2\n0.5,3\n0.2,4\n"), {"c_col": "c"})
+    assert "only one column fits" not in str(info.value)
+
+
+def test_a_power_in_a_time_name_is_said_to_be_a_power_in_the_name():
+    with pytest.raises(mx.TableError, match="has a power or a root in its name") as info:
+        mx.plan_fit("layer", _table("time (10^3 s),w\n1,1\n4,2\n9,3\n"), {})
+    assert "holds a power" not in str(info.value)

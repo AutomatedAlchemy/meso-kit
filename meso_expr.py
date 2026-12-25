@@ -176,6 +176,14 @@ MISSING_MARKS = frozenset((
     "n.d.", "n.v.", "nd", "-", "--"))
 
 
+# What pandas reads as missing by itself, compared exactly (no case folding, no spaces). The public
+# version of the kit let pandas decide which columns hold numbers when it guessed a column. A
+# column is a number column in that sense when it holds numbers and these marks only.
+PANDAS_MARKS = frozenset((
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN",
+    "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"))
+
+
 def cell_kind(cell):
     """The one test for a cell of a table. "missing" (a mark of MISSING_MARKS, an empty cell,
     nan), "inf", "plain" (a whole number, or any number that is not a text), "point" (0.5),
@@ -238,13 +246,15 @@ def check_header_names(names, source):
 def _unique_names(raw):
     """The header as pandas names it: a name written twice becomes name, name.1, name.2 and an
     empty one Unnamed: 3."""
-    seen, out = {}, []
+    seen, out, used = {}, [], set(raw)
     for j, name in enumerate(raw):
         if name == "":
             name = f"Unnamed: {j}"
         if name in seen:
-            seen[name] += 1
-            name = f"{name}.{seen[name]}"
+            base = name
+            while name in used or name in seen:
+                seen[base] += 1
+                name = f"{base}.{seen[base]}"
         else:
             seen[name] = 0
         out.append(name)
@@ -267,15 +277,17 @@ class Table:
         self.sep = sep
         self.source = source
         self._state = {}
+        self._plain = {}
 
     @classmethod
     def from_frame(cls, df, source="table"):
+        """The Table of a DataFrame (a CSV file read by read_tables or an XLSX sheet).
+        df.attrs["raw"] holds the header as written in the file when it is known. Without it
+        the names are taken as written (a name such as c.1 is not a doubled c)."""
         names = [c.strip() if isinstance(c, str) else c for c in df.columns]
-        raw = []
-        for name in names:
-            base = re.fullmatch(r"(.+)\.\d+", name) if isinstance(name, str) else None
-            raw.append(base.group(1) if base and base.group(1) in names else
-                       "" if isinstance(name, str) and name.startswith("Unnamed: ") else name)
+        raw = df.attrs.get("raw")
+        if raw is None or len(raw) != len(names):
+            raw = ["" if isinstance(n, str) and n.startswith("Unnamed: ") else n for n in names]
         return cls(names, [df[c].tolist() for c in df.columns], df.attrs.get("lines"), raw,
                    df.attrs.get("sep"), df.attrs.get("source", source))
 
@@ -301,6 +313,23 @@ class Table:
         count, text = self.state(j)
         return text is None and count > 0
 
+    def plain(self, j):
+        """True when pandas would read column j as numbers, as the public version of the kit
+        tested it: every cell is a number (decimal point, inf) or one of PANDAS_MARKS, and one
+        is a number. A column with a decimal comma, a thousands number or a mark of the kit
+        (n.d., -) is not plain. Guessing a column prefers the plain ones."""
+        if j not in self._plain:
+            ok = True
+            for cell in self.columns[j]:
+                if isinstance(cell, str):
+                    ok = cell in PANDAS_MARKS or cell_kind(cell) in ("plain", "point", "inf")
+                else:
+                    ok = cell_kind(cell) in ("plain", "missing")
+                if not ok:
+                    break
+            self._plain[j] = ok and self.state(j)[1] is None and self.state(j)[0] > 0
+        return self._plain[j]
+
 
 def _parse_table(text, sep, name):
     """The Table of CSV text, see read_table."""
@@ -308,7 +337,7 @@ def _parse_table(text, sep, name):
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep)
         rows, lines = [], []
         for r in reader:
-            if r:
+            if r and (rows or any(c.strip() for c in r)):    # a line of spaces before the header is empty
                 rows.append(r)
                 lines.append(reader.line_num)
     except csv.Error as exc:
@@ -611,12 +640,15 @@ _BRACKET_UNIT = re.compile(r"(?:in\s+)?([^\W\d_]+)\.?", re.IGNORECASE)
 _LOWER_CASE_UNITS = ("pm", "dm", "km")
 
 
-def name_words(name, numbers=False, keep_case=False):
+def name_words(name, numbers=False, keep_case=False, labels=True):
     """The lower-case words of a column name: letters only, split at other signs and at a
     small letter followed by a capital. With numbers, the numbers in the name stand between
-    the words; with keep_case, the words keep their capitals."""
+    the words; with keep_case, the words keep their capitals. Without labels, a word that a
+    digit follows right away (S1, D2, M1: a sample label) is left out."""
     text = re.sub(r"([a-z\u00e4\u00f6\u00fc\u00df])([A-Z\u00c4\u00d6\u00dc])", r"\1 \2", str(name))
-    found = re.findall(r"[^\W\d_]+|\d+(?:[.,]\d+)?" if numbers else r"[^\W\d_]+", text)
+    found = [m.group() for m in re.finditer(
+        r"[^\W\d_]+|\d+(?:[.,]\d+)?" if numbers else r"[^\W\d_]+", text)
+        if labels or not (m.group()[0].isalpha() and text[m.end():m.end() + 1].isdigit())]
     return found if keep_case else [w.lower() for w in found]
 
 
@@ -625,6 +657,8 @@ def has_word(name, words):
 
 
 TEMPERATURE_UNIT_WORDS = ("c", "k", "celsius", "kelvin")
+TEMPERATURE_WORDS = ("temperature", "temperatur", "temp", "temps")
+_DEGREE_UNIT = re.compile(r"[\u00b0\u00ba]\s*[CK]\b", re.IGNORECASE)
 
 
 _FILLER_WORDS = ("in", "deg", "degree", "degrees", "grad")
@@ -639,18 +673,26 @@ def _bracket_unit(name):
 
 def is_temperature_name(name):
     """True for T_C, T_K, T (K), T [\u00b0C], T_anneal (\u00b0C), T_min (\u00b0C), T_max_C: the
-    letter t with a temperature unit after it, or in brackets, is a temperature, not a time. The
-    lone column t stays a time. A name with another time word or a time unit (t (h) at 500 C, Time
+    letter t with a temperature unit after it, or in brackets, is a temperature, not a time. So are
+    the words Temperature, Temperatur, Temp and a name whose only unit is a temperature unit
+    (Ofen [\u00b0C]). The lone column t stays a time. A name with another time word or a time unit (t (h) at 500 C, Time
     t (min) 900C) is a time that names the anneal temperature, and so is a unit that follows a
     number (t at 500 C). A temperature unit in brackets wins over a word such as min or max in the
     name, unless another bracket holds a time unit."""
     text = unicodedata.normalize("NFKC", str(name))
     found = name_words(text, numbers=True)
     brackets = _bracket_unit(text)
+    a_time = any(w in LAYER_T_WORDS and w != "t" or w in TIME_UNIT_WORDS for w in found)
+    if any(w in TEMPERATURE_WORDS for w in found):      # Temperature, Temperatur, Temp
+        return not a_time
+    if not a_time and not any(w in LAYER_T_WORDS or w in LAYER_W_WORDS for w in found) and (
+            _DEGREE_UNIT.search(text)
+            or any(len(b) == 1 and b[0] in TEMPERATURE_UNIT_WORDS for b in brackets)):
+        return True                                      # Ofen (\u00b0C), Probe [K]: only a temperature unit
     if "t" in found and not any(w in LAYER_T_WORDS and w != "t" for w in found):
         if any(len(b) == 1 and b[0] in TEMPERATURE_UNIT_WORDS for b in brackets):
             return not any(len(b) == 1 and b[0] in TIME_UNIT_WORDS for b in brackets)
-    if any(w in LAYER_T_WORDS and w != "t" or w in TIME_UNIT_WORDS for w in found):
+    if a_time:
         return False
     return any(w == "t" and any(u in TEMPERATURE_UNIT_WORDS and not found[j - 1][0].isdigit()
                                 for j, u in enumerate(found) if j > i)
@@ -659,8 +701,13 @@ def is_temperature_name(name):
 
 def column_unit(name, words, unit_words):
     """The unit that a column name carries ("Zeit_min" -> "min", "Dicke (um)" -> "um"), or
-    None when it carries none or more than one. The first word of `words` is left out."""
-    found = name_words(name)
+    None when it carries none or more than one. A known unit alone in brackets wins over loose
+    words. The first word of `words` is left out, and so is a sample label (S1, D2, M1)."""
+    inside = {unit_words[b[0]] for b in _bracket_unit(unicodedata.normalize("NFKC", str(name)))
+              if len(b) == 1 and b[0] in unit_words}
+    if len(inside) == 1:                         # a unit in brackets wins over loose words
+        return inside.pop()
+    found = name_words(name, labels=False)
     for i, w in enumerate(found):
         if w in words:
             del found[i]
@@ -741,11 +788,16 @@ def lookup_column(table, name):
     return j
 
 
-def pick_column(table, name=None, after=None, hint=None, skip=()):
+def pick_column(table, name=None, after=None, hint=None, skip=(), before_another=False):
     """Index of the column called `name`; else of the first column whose name contains `hint`
     (a numeric one; a column with text in it that fits the hint is a TableError); else of the
     first numeric column with more than two numbers after column `after`, else the first one
-    before it. The columns in `skip` do not count. TableError when there is none."""
+    before it. A column that pandas reads as numbers (Table.plain) comes before a column that
+    holds kit marks or decimal commas: the public version skipped the second kind, and so does
+    this guess while a plain column is left. With before_another, the first column of a pair
+    (no `after`) counts as plain only when a plain column follows it, so that a position column
+    with a missing mark is still taken as the position when the concentration is the only plain
+    column. The columns in `skip` do not count. TableError when there is none."""
     if name:
         return lookup_column(table, name)
     columns = [j for j in range(len(table.names)) if j not in skip]
@@ -758,9 +810,18 @@ def pick_column(table, name=None, after=None, hint=None, skip=()):
             if table.state(j)[1]:
                 raise _text_error(table.names[j], table.state(j)[1])
     start = after + 1 if after is not None else 0
-    for j in list(range(start, len(table.names))) + list(range(max(start - 1, 0))):
-        if j not in skip and table.numeric(j) and table.state(j)[0] > 2:
-            return j
+    n = len(table.names)
+
+    def plain(j):
+        return table.plain(j) and not (before_another and after is None and not any(
+            k not in skip and table.plain(k) and table.state(k)[0] > 2 for k in range(j + 1, n)))
+
+    tests = (plain, table.numeric)
+    for part in (list(range(start, len(table.names))), list(range(max(start - 1, 0)))):
+        for test in tests:
+            for j in part:
+                if j not in skip and test(j) and table.state(j)[0] > 2:
+                    return j
     for j in list(range(start, len(table.names))) + list(range(max(start - 1, 0))):
         if j not in skip and table.state(j)[1] and table.state(j)[0]:
             raise _text_error(table.names[j], table.state(j)[1])      # numbers and text: name the cell
@@ -770,7 +831,7 @@ def pick_column(table, name=None, after=None, hint=None, skip=()):
 def choose_layer_columns(table, t_name=None, w_name=None):
     """(time column, width column), as indices, of a layer table. A name given with --t-col or
     --w-col counts. Else the numeric column whose name has a time word (or a width word) as a
-    whole word; a name that holds a power or a root (w^2, sqrt time) does not count and neither
+    whole word; a name with a power or a root in it (w^2, sqrt time) does not count and neither
     does a temperature (T_C). When that does not decide, a TableError names the columns found
     and the options."""
     names = table.names
@@ -778,18 +839,24 @@ def choose_layer_columns(table, t_name=None, w_name=None):
     if given[0] is not None and given[0] == given[1]:
         raise TableError(f"--t-col and --w-col name the same column {t_name.strip()!r}")
     pool = [j for j in range(len(names)) if table.numeric(j) and j not in given]
+    all_hits = {}
+    for key, words in (("t", LAYER_T_WORDS), ("w", LAYER_W_WORDS)):
+        all_hits[key] = [j for j in pool if has_word(names[j], words) and not is_temperature_name(names[j])]
+    for one, other in (("t", "w"), ("w", "t")):         # 'layer time' is the time, not a second width
+        if len(all_hits[other]) > 1 and len(all_hits[one]) == 1 and all_hits[one][0] in all_hits[other]:
+            all_hits[other] = [j for j in all_hits[other] if j != all_hits[one][0]]
 
-    def choose(j_given, words, label, option):
+    def choose(j_given, key, words, label, option):
         if j_given is not None:
             return j_given
-        hits = [j for j in pool if has_word(names[j], words) and not is_temperature_name(names[j])]
+        hits = all_hits[key]
         plain = [j for j in hits if not is_transformed(names[j])]
         if len(plain) > 1:
             raise TableError(f"{label}: several columns fit ({', '.join(repr(names[j]) for j in plain)}); "
                              f"columns found: {names}. Choose one with {option} NAME")
         if not plain and hits:
-            raise TableError(f"{label}: column {names[hits[0]]!r} holds a power or a root, not the "
-                             f"measured value. Choose the columns with --t-col NAME --w-col NAME; "
+            raise TableError(f"{label}: column {names[hits[0]]!r} has a power or a root in its name, "
+                             f"not the measured value. Choose the columns with --t-col NAME --w-col NAME; "
                              f"columns found: {names}")
         if not plain:
             for j, name in enumerate(names):
@@ -798,8 +865,8 @@ def choose_layer_columns(table, t_name=None, w_name=None):
                     raise _text_error(name, text)
         return plain[0] if plain else None
 
-    t_col = choose(given[0], LAYER_T_WORDS, "time column", "--t-col")
-    w_col = choose(given[1], LAYER_W_WORDS, "width column", "--w-col")
+    t_col = choose(given[0], "t", LAYER_T_WORDS, "time column", "--t-col")
+    w_col = choose(given[1], "w", LAYER_W_WORDS, "width column", "--w-col")
     if t_col is not None and t_col == w_col:
         raise TableError(f"column {names[t_col]!r} fits both time and width; columns found: {names}. "
                          f"Choose them with --t-col NAME --w-col NAME")
@@ -812,16 +879,20 @@ def choose_layer_columns(table, t_name=None, w_name=None):
     what = "time"
     try:
         if t_col is None:
-            t_col = pick_column(table, hint="t", skip=temps | texts)
+            t_col = pick_column(table, hint="t", skip=temps | texts, before_another=w_col is None)
             if t_col == w_col:                # the width alone does not tell which one is the time
                 raise TableError("no time")
+            others = [j for j in range(len(names)) if j not in temps | texts | {t_col, w_col}
+                      and table.numeric(j)]
+            if w_col is not None and others and "t" in str(names[t_col]).lower():
+                raise TableError("no time")   # a t in a name (batch, Start) does not make it the time
         what = "width"
         if w_col is None:
             w_col = pick_column(table, after=t_col, skip=temps | {t_col})
         for j in (t_col, w_col):
             if is_transformed(names[j]) and j not in given:
-                raise TableError(f"column {names[j]!r} holds a power or a root, not the measured "
-                                 f"value. Choose the columns with --t-col NAME --w-col NAME; "
+                raise TableError(f"column {names[j]!r} has a power or a root in its name, not the "
+                                 f"measured value. Choose the columns with --t-col NAME --w-col NAME; "
                                  f"columns found: {names}")
     except TableError:
         if what == "time" and w_col is None:
@@ -926,15 +997,24 @@ def plan_fit(method, table, params):
     if method in ("erf", "matano"):
         a = choose_x_column(table, params.get("x_col"))
         if a is None:
-            a = pick_column(table)
+            a = pick_column(table, before_another=not params.get("c_col"))
         b = pick_column(table, params.get("c_col"), after=a)
     elif method == "layer":
         a, b = choose_layer_columns(table, params.get("t_col"), params.get("w_col"))
         units = layer_units(params, table.names[a], table.names[b])
     else:
-        a = pick_column(table, params.get("T_col"), hint="t")
+        a = pick_column(table, params.get("T_col"), hint="t", before_another=not params.get("D_col"))
         b = pick_column(table, params.get("D_col"), after=a)
     if a == b:
+        options = {"erf": ("x_col", "c_col"), "matano": ("x_col", "c_col"), "layer": ("t_col", "w_col"),
+                   "arrhenius": ("T_col", "D_col")}[method]
+        flag = lambda key: "--" + key.replace("_", "-")                       # noqa: E731
+        given = [k for k in options if params.get(k)]
+        if len(given) == 1:                      # the option names one column; the other is missing
+            missing = options[1 - options.index(given[0])]
+            raise TableError(f"{table.source}: {flag(given[0])} names {table.names[a]!r}, and the other "
+                             f"column cannot be told from the table. Give it with {flag(missing)} NAME. "
+                             f"Columns found: {table.names}")
         raise TableError(f"{table.source}: only one column fits, {table.names[a]!r}; the fit needs "
                          f"two. Columns found: {table.names}")
     try:

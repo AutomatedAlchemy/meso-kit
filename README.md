@@ -151,16 +151,22 @@ or comment line with a `;` changes nothing. Lines before the first row of number
 comments) are skipped, and so are empty lines, rows of empty cells (`;;`, `,,`) and lines that
 start with `#`. Any other line after the first row (a quoted number, `n.v.`, `1'200`) is refused with exit 2 and its line number.
 
-One list of missing marks holds everywhere (the check before the run, the fit, `--init`, XLSX):
+One list of missing marks holds in the check before the run, the fit and XLSX:
 an empty cell, `NaN`, `NA`, `N/A`, `#N/A`, `<NA>`, `NULL`, `None` (in any case) and the kit's
 own `n.d.`, `n.v.`, `nd`, `-` and `--`, with or without spaces around them. The point is left
 out of the fit. `inf` is a number as before. Any other text in a column the fit uses (`<0,2`)
-is refused with the column, the line and the cell. A first line `sep=;`, as some Excel exports
+is refused with the column, the line and the cell. In a `--init` file a missing mark or `inf`
+in a row after the first row of numbers (`1;n.d.`, `1,NaN`, `inf;0`) is refused with exit 2, like
+`n.v.` above. A first line `sep=;`, as some Excel exports
 write it, is read as the separator and not as data.
 
 A column that a fit does not use is not looked at, so sample names or sample numbers such as
-`1,5` or `1 200` there change nothing. A cell that is one group alone (`1.234`) is a decimal
-number, except in the case of whole numbers above.
+`1,5` or `1 200` there change nothing. When the kit has to guess a column (no name that
+fits, no option), it takes the columns that pandas reads as numbers first, as the public
+version did. A column with a kit mark (`-`, `n.d.`), a decimal comma or a thousands number
+is guessed only when no such column is left. The output names the columns it used, for
+every method. A cell that is one group alone (`1.234`) is a decimal number, except in the
+case of whole numbers above.
 
 `diffusion fit` needs UTF-8 text and refuses other files. In Excel save as "CSV UTF-8". A
 `--init` file that is not UTF-8 is read with the bytes that cannot be decoded replaced.
@@ -197,14 +203,20 @@ Columns and units:
 - The time column is the one whose name has the word `time`, `t`, `zeit`, `duration`, `dauer`, `glühzeit`, `auslagerungszeit` or
   `haltezeit`.
   The width column has `width`, `w`, `thickness`, `layer`, `dicke`, `breite` or `schichtdicke`.
-  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). A `t` with a temperature unit
+  A unit in the name is allowed (`Zeit_min`, `Dicke (um)`). A letter that a digit follows right
+  away (`t_S1`, `time D2`, `width M1`) is a sample label, not a unit, and a known unit alone in
+  brackets wins over loose words (`time S1 (h)` is in hours). A `t` with a temperature unit
   after it (`T_C`, `T (K)`, `T_anneal (°C)`, `T_min (°C)`, `T_max [K]`) is a temperature, not the
   time; a name such as `t (h) at 500 C`, `t at 500 C` or `Time t (min) 900C` (a unit right
   after a number, or a bracket with a time unit) is still a time. Without such a name the kit
   reads the table as it always did: the first column with a `t` in its name (not a temperature,
   not text) is the time, and the first number column after it is the width. If that does not
   decide, it stops and names the columns it found. Choose them with
-  `--t-col NAME --w-col NAME`. A name with a power
+  `--t-col NAME --w-col NAME`. When a width has a name that fits, a column with a `t` in its
+  name (`batch`, `Start`) is not taken as the time if another number column is left (`hours`,
+  `min`): the fit stops and asks for `--t-col`. The words `Temperature`, `Temperatur` and
+  `Temp` and a name whose only unit is `°C` or `K` (`Ofen [°C]`) are temperatures, not time
+  or width. A name with a power
   or a root (`w^2`, `sqrt time`, `t^0.5`) is never taken as time or width. A row of units under
   the header makes the column text: the kit names the cell and asks you to remove the row. This
   also holds for a column given with `--t-col` or `--w-col`. A missing mark in it (see the list

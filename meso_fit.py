@@ -45,6 +45,7 @@ def read_tables(path, sheets=None):
     path = str(path)
     if path.lower().endswith((".xlsx", ".xlsm", ".xls")):
         book = pd.read_excel(path, sheet_name=None)
+        heads = pd.read_excel(path, sheet_name=None, header=None, nrows=1)    # the header as written
         names = list(book)
         if not sheets:
             wanted = names[:1]
@@ -56,22 +57,29 @@ def read_tables(path, sheets=None):
             if missing:
                 raise ValueError(f"sheet(s) {missing} not in {os.path.basename(path)}; "
                                  f"sheets: {names}")
-        return {name: _strip_header(book[name], f"{os.path.basename(path)}, sheet {name}")
+        return {name: _strip_header(book[name], f"{os.path.basename(path)}, sheet {name}",
+                                    heads.get(name))
                 for name in wanted}
     if sheets and list(sheets) not in (["all"],):
         raise ValueError("--sheet only applies to XLSX files")
     table = mx.read_table(path)
     df = pd.DataFrame(dict(zip(table.names, table.columns)))
-    df.attrs.update(lines=table.lines, sep=table.sep, source=table.source)
+    df.attrs.update(lines=table.lines, sep=table.sep, source=table.source, raw=table.raw)
     return {os.path.splitext(os.path.basename(path))[0]: df}
 
 
-def _strip_header(df, source):
+def _strip_header(df, source, head=None):
     """df with the spaces around the column names removed, so that the names in --t-col and the
-    like are compared without them. Two names that become equal are a TableError."""
+    like are compared without them. Two names that become equal are a TableError. head is the
+    first row of the sheet as written: pandas numbers a name that occurs twice (c, c.1), and
+    only the row as written tells that from a column that is called c.1."""
     mx.check_header_names(list(df.columns), source)
     df.columns = [c.strip() if isinstance(c, str) else c for c in df.columns]
     df.attrs["source"] = source
+    if head is not None and head.shape[0] == 1 and head.shape[1] == len(df.columns):
+        row = head.iloc[0].tolist()
+        df.attrs["raw"] = [v.strip() if isinstance(v, str) else "" if v != v else
+                           v.item() if hasattr(v, "item") else v for v in row]
     return df
 
 

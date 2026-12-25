@@ -706,7 +706,7 @@ def test_layer_fit_does_not_take_columns_made_for_a_parabolic_plot(env, tmp_path
     data.write_text("t^0.5,w^2\n1.4,76\n2.2,169\n3.5,449\n5.5,1037\n")
     proc = cli(env, "diffusion", "fit", str(data), "--method", "layer", check=2)
     out = proc.stdout + proc.stderr
-    assert "holds a power or a root" in out and "--t-col NAME --w-col NAME" in out
+    assert "has a power or a root in its name" in out and "--t-col NAME --w-col NAME" in out
 
 
 def test_layer_fit_names_the_text_in_a_row_of_units(env, tmp_path):
@@ -727,3 +727,15 @@ def test_dx_cu_outside_zero_to_one_is_refused_before_a_run(env, tmp_path, value)
     assert proc.returncode != 0
     assert "outside 0 to 1" in proc.stdout + proc.stderr and "not percent" in proc.stdout + proc.stderr
     assert not Path(env["MESO_KIT_RUNS"]).exists() or not any(Path(env["MESO_KIT_RUNS"]).iterdir())
+
+
+def test_arrhenius_fit_prints_the_columns_it_used(env, tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    data = tmp_path / "arr.csv"                  # a column that holds a kit mark is not a guess for D
+    data.write_text("T,err_pct,D\n800,5,1.2e-14\n850,-,4.1e-14\n900,5,1.1e-13\n950,5,2.9e-13\n"
+                    "1000,5,6.5e-13\n")
+    text = cli(env, "diffusion", "fit", str(data), "--method", "arrhenius", "--unit-T", "C",
+               check=0).stdout
+    assert "columns: temperature = 'T' in C, D = 'D'" in text

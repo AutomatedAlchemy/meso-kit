@@ -130,7 +130,12 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
   only an option (`--x-col`, `--c-col`, `--t-col`, ...) that names a doubled name is refused.
   Each column choice keeps what the fits did before (the origin rule) and refuses only where
   the old choice would be wrong: a temperature, a power or a root, text, one column twice, a
-  unit that contradicts the option.
+  unit that contradicts the option. When a column is guessed, `pick_column` takes the columns
+  that pandas reads as numbers first (`Table.plain`: numbers, inf and the pandas marks only),
+  as the public version did; a column with kit marks or decimal commas comes only after them.
+  Do not let `numeric` alone decide a guess. The CSV header as written goes to the worker in
+  `df.attrs["raw"]`, for XLSX it is read from the first row, so a column called `c.1` next to
+  `c` is not a doubled name.
 - `diffusion fit --method layer`: time and width columns are found by whole words in the name
   (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and
   `--unit-w`, default s and um; a `t` with a temperature unit after it, `T_C`, `T (K)` or `T_anneal (°C)`,

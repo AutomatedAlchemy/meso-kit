@@ -292,7 +292,7 @@ def test_layer_columns_ignore_powers_and_roots():
     assert mf.pick_layer_columns(both) == ("time", "width")           # the plain columns win
     for tn, wn in [("time", "w^2"), ("sqrt time", "width"), ("t^0.5", "width"), ("Zeit", "w\u00b2"),
                    ("time", "width squared"), ("Wurzel Zeit", "Dicke"), ("time", "Dicke Quadrat")]:
-        with pytest.raises(ValueError, match="(holds a power or a root|cannot tell which column).*--t-col NAME --w-col NAME"):
+        with pytest.raises(ValueError, match="(has a power or a root in its name|cannot tell which column).*--t-col NAME --w-col NAME"):
             mf.pick_layer_columns(_frame(**{tn: t, wn: w}))
     assert mf.pick_layer_columns(_frame(**{"time": t, "w^2": w}), w_name="w^2") == ("time", "w^2")
 
@@ -630,3 +630,43 @@ def test_csv_missing_marks_in_a_layer_table_are_dropped_in_the_worker(tmp_path):
     (_, df), = mf.read_tables(path).items()
     t_s, w_m, t_col, w_col, _ = mf._layer_data({}, df)
     assert (t_col, w_col, list(t_s)) == ("time", "width", [2.0, 12.0, 70.0])
+
+
+def test_a_csv_header_with_a_literal_c_dot_1_next_to_c_is_not_a_doubled_name(tmp_path):
+    pytest.importorskip("pandas")
+    path = tmp_path / "p.csv"
+    path.write_text("x,c,c.1\n1,0.9,5\n2,0.8,5\n3,0.5,5\n4,0.2,5\n5,0.1,5\n", encoding="utf-8")
+    mx.plan_fit("erf", mx.read_table(path), {"c_col": "c"})                      # the check before the run
+    (_, df), = mf.read_tables(path).items()
+    x, c, _, x_col, c_col = mf._profile({"c_col": "c"}, df)                       # the worker
+    assert (x_col, c_col, list(c)) == ("x", "c", [0.9, 0.8, 0.5, 0.2, 0.1])
+    path.write_text("time,d,d.1\n1,1,5\n4,2,5\n9,3,5\n16,4,5\n", encoding="utf-8")
+    (_, df), = mf.read_tables(path).items()
+    assert mf._layer_data({"w_col": "d"}, df)[3] == "d"
+
+
+def test_a_csv_header_with_a_name_written_twice_is_still_refused_in_the_worker(tmp_path):
+    pytest.importorskip("pandas")
+    path = tmp_path / "p.csv"
+    path.write_text("x,c,c\n1,0.9,5\n2,0.8,5\n3,0.5,5\n4,0.2,5\n", encoding="utf-8")
+    (_, df), = mf.read_tables(path).items()
+    with pytest.raises(mx.TableError, match="column 'c' occurs 2 times in the header"):
+        mf._profile({"c_col": "c"}, df)
+
+
+def test_xlsx_header_with_a_literal_c_dot_1_is_read_and_a_doubled_name_is_refused(tmp_path):
+    pytest.importorskip("pandas")
+    openpyxl = pytest.importorskip("openpyxl")
+    rows = [[1, 0.9, 5], [2, 0.8, 5], [3, 0.5, 5], [4, 0.2, 5]]
+    for header, ok in ((["x", "c", "c.1"], True), (["x", "c", "c"], False)):
+        book = openpyxl.Workbook()
+        for row in [header] + rows:
+            book.active.append(row)
+        path = tmp_path / ("a.xlsx" if ok else "b.xlsx")
+        book.save(path)
+        (_, df), = mf.read_tables(path).items()
+        if ok:
+            assert mf._profile({"c_col": "c"}, df)[3:] == ("x", "c")
+        else:
+            with pytest.raises(mx.TableError, match="column 'c' occurs 2 times in the header"):
+                mf._profile({"c_col": "c"}, df)
