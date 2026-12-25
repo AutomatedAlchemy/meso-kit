@@ -221,7 +221,7 @@ What the fit assumes:
 
 - Cahn-Hilliard model: J. W. Cahn, J. E. Hilliard, Free Energy of a Nonuniform System. I. Interfacial Free Energy, J. Chem. Phys. 28, 258-267 (1958): <https://doi.org/10.1063/1.1744102>.
 - Allen-Cahn model: S. M. Allen, J. W. Cahn, A microscopic theory for antiphase boundary motion and its application to antiphase domain coarsening, Acta Metall. 27, 1085-1095 (1979): <https://doi.org/10.1016/0001-6160(79)90196-2>.
-- Semi-implicit spectral time step of `phasefield`: L. Q. Chen, J. Shen, Applications of semi-implicit Fourier-spectral method to phase field equations, Comput. Phys. Commun. 108, 147-158 (1998): <https://doi.org/10.1016/S0010-4655(97)00115-X>.
+- Semi-implicit spectral time step of `phasefield --model ch`: L. Q. Chen, J. Shen, Applications of semi-implicit Fourier-spectral method to phase field equations, Comput. Phys. Commun. 108, 147-158 (1998): <https://doi.org/10.1016/S0010-4655(97)00115-X>.
 - Metropolis steps of `ising`: N. Metropolis et al., Equation of State Calculations by Fast Computing Machines, J. Chem. Phys. 21, 1087-1092 (1953): <https://doi.org/10.1063/1.1699114>.
 - Exact energy and critical temperature that the Ising runs are compared with: L. Onsager, Crystal Statistics. I. A Two-Dimensional Model with an Order-Disorder Transition, Phys. Rev. 65, 117-149 (1944): <https://doi.org/10.1103/PhysRev.65.117>.
 - Exact spontaneous magnetisation: C. N. Yang, The Spontaneous Magnetization of a Two-Dimensional Ising Model, Phys. Rev. 85, 808-816 (1952): <https://doi.org/10.1103/PhysRev.85.808>.
