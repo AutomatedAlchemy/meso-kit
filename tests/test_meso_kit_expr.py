@@ -1,4 +1,5 @@
 """meso-kit: the whitelist evaluator for D(c) and the unit parsers (standard library only)."""
+import datetime
 import importlib.util
 import math
 import sys
@@ -402,6 +403,23 @@ def test_a_table_with_decimal_commas_gives_the_columns_of_the_same_table_with_po
 def test_a_bad_cell_stops_the_fit_also_when_another_number_column_follows(method, text, column, option):
     with pytest.raises(mx.TableError, match=f"column '{column}' contains text .*{option} NAME"):
         mx.plan_fit(method, _table(text), {})
+
+
+@pytest.mark.parametrize("dates", [["2024-01-05", "2024-01-06", "2024-01-07 10:30"], ["5.1.24", "6.1.24", ""],
+                                   [datetime.datetime(2024, 1, day) for day in (5, 6, 7)]])
+def test_a_column_of_dates_is_passed_over(dates):
+    numbers = [["900", "950", "1000"], ["1e-13", "2e-13", "4e-13"]]
+    for method, names in (("erf", ("z", "c")), ("arrhenius", ("T", "D")), ("layer", ("a", "dicke"))):
+        for table in (mx.Table(["Datum", *names], [dates, *numbers]), mx.Table([names[0], "Datum", names[1]],
+                                                                             [numbers[0], dates, numbers[1]])):
+            assert mx.plan_fit(method, table, {}).names == names
+    with pytest.raises(mx.TableError, match="column 'time' contains text"):       # dates are no times
+        mx.plan_fit("layer", mx.Table(["time", "Nr", "width"], [dates, *numbers]), {})
+
+
+def test_the_message_about_an_unclear_column_quotes_the_mark_and_not_a_decimal_comma():
+    with pytest.raises(mx.TableError, match=r"column 'c' \('n\.d\.' in line 3\) or column 'Nr' is meant"):
+        mx.plan_fit("erf", _table("x;c;Nr\n0,0;0,9;1\n0,5;n.d.;2\n1,0;0,5;3\n1,5;0,1;4\n", ";"), {})
 
 
 def test_a_file_that_starts_with_a_comment_line_is_not_told_to_choose_a_column():

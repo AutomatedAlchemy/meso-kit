@@ -166,7 +166,9 @@ fits, no option), it takes the first number column, for the concentration, D or 
 one after the position, temperature or time. It stops with exit 2 when that column is unclear
 and names the option that chooses (`--c-col`, `--D-col` and so on):
 
-- the column holds numbers and text (`<0.5`, `2 um`), also when another number column follows,
+- the column holds numbers and text (`<0.5`, `2 um`, also a sample name such as `1a`), also when
+  another number column follows. Columns of dates and of names without a leading digit (`S1`) are
+  passed over,
 - it has a kit mark (`-`, `n.d.`), a thousands number or a decimal comma in a table with decimal
   points, and another number column without any of these follows (`x, c, no.` or `x, error, c`).
 

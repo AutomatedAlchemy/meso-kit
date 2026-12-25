@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import collections
 import csv
+import datetime
 import io
 import math
 import numbers
@@ -324,22 +325,22 @@ class Table:
                 isinstance(cell, str) or cell_kind(cell) in (None, "missing") for cell in cells))
         return self._german
 
+    def plain_cell(self, cell):
+        """True for a number (one with a decimal comma only in a german table) and for a mark
+        that pandas reads as missing (PANDAS_MARKS)."""
+        kind = cell_kind(cell)
+        if not isinstance(cell, str):
+            return kind in ("plain", "missing")
+        return cell in PANDAS_MARKS or kind in ("plain", "point", "inf") or (kind == "comma" and self.german())
+
     def plain(self, j):
-        """True when column j holds nothing but numbers and marks that pandas reads as missing
-        (PANDAS_MARKS), and one is a number. A column with a thousands number or a mark of the
-        kit (n.d., -) is not plain, and one with a decimal comma only when the whole table is
-        written with decimal commas (german). A guess takes the first column if it is plain."""
+        """True when column j holds nothing but plain cells (plain_cell) and one is a number. A
+        column with a thousands number or a mark of the kit (n.d., -) is not plain, and one with a
+        decimal comma only when the whole table is written with decimal commas (german). A guess
+        takes the first column if it is plain."""
         if j not in self._plain:
-            ok = True
-            for cell in self.columns[j]:
-                if isinstance(cell, str):
-                    ok = cell in PANDAS_MARKS or cell_kind(cell) in ("plain", "point", "inf") or (
-                        cell_kind(cell) == "comma" and self.german())
-                else:
-                    ok = cell_kind(cell) in ("plain", "missing")
-                if not ok:
-                    break
-            self._plain[j] = ok and self.state(j)[1] is None and self.state(j)[0] > 0
+            self._plain[j] = (all(map(self.plain_cell, self.columns[j])) and self.state(j)[1] is None
+                              and self.state(j)[0] > 0)
         return self._plain[j]
 
 
@@ -791,10 +792,9 @@ def _text_error(name, text, option=None):
 
 def _unclear_error(table, j, other, option):
     """The TextCellError for a column j that is numeric but not plain, with another one behind it."""
-    i, cell = next((i, cell) for i, cell in enumerate(table.columns[j]) if isinstance(cell, str)
-                   and cell not in PANDAS_MARKS and cell_kind(cell) not in ("plain", "point", "inf"))
+    i, cell = next((i, cell) for i, cell in enumerate(table.columns[j]) if not table.plain_cell(cell))
     choose = f"Choose one with {option} NAME" if option else "Choose one by its name"
-    return TextCellError(f"cannot tell whether column {table.names[j]!r} ({cell.strip()!r} in line "
+    return TextCellError(f"cannot tell whether column {table.names[j]!r} ({str(cell).strip()!r} in line "
                          f"{table.line(i)}) or column {table.names[other]!r} is meant. {choose}")
 
 
@@ -803,6 +803,16 @@ def _holds_numbers_and_text(table, j):
     ('900 C', '<0.2'): a column of measured values with a bad cell, not one of names."""
     return bool(table.state(j)[1]) and any(cell_kind(cell) not in (None, "missing")
                                            or re.match(r"\W*\d", str(cell)) for cell in table.columns[j])
+
+
+_DATE = re.compile(r"(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4})(?:[T ].*)?")
+
+
+def _only_dates(table, j):
+    """True when every cell of column j is a date (2024-01-05, 5.1.24, an XLSX date) or missing."""
+    cells = [cell for cell in table.columns[j] if cell_kind(cell) != "missing"]
+    return bool(cells) and all(isinstance(cell, datetime.date) or (
+        isinstance(cell, str) and _DATE.fullmatch(cell.strip()) is not None) for cell in cells)
 
 
 def lookup_column(table, name):
@@ -831,17 +841,22 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
     numeric but not plain (Table.plain: a mark such as n.d., a decimal comma among decimal
     points) with a plain column behind it. With before_another (the first column of a pair, no
     `after`) one plain column behind it is the second of the pair, and only two are unclear.
+    A column of dates is passed over: it is no measured column. So is one of names (S1, Lab A).
     The columns in `skip` do not count. `option` is the option that chooses the column, for the
     message. TableError when there is none."""
     if name:
         return lookup_column(table, name)
     columns = [j for j in range(len(table.names)) if j not in skip]
+
+    def bad_cell(j):
+        return _holds_numbers_and_text(table, j) and not _only_dates(table, j)
+
     if hint:
         hits = [j for j in columns if hint in str(table.names[j]).lower()]
         for j in hits:
             if table.numeric(j):
                 return j
-            if _holds_numbers_and_text(table, j):     # the next hit is another quantity
+            if bad_cell(j):                           # the next hit is another quantity
                 raise _text_error(table.names[j], table.state(j)[1], option)
         for j in hits:
             if table.state(j)[1]:
@@ -850,7 +865,7 @@ def pick_column(table, name=None, after=None, hint=None, skip=(), before_another
     allowed = 1 if before_another and after is None else 0
     for part in ([j for j in columns if j >= start], [j for j in columns if j < start - 1]):
         for i, j in enumerate(part):
-            if len(table.names) > 1 and _holds_numbers_and_text(table, j):
+            if len(table.names) > 1 and bad_cell(j):
                 raise _text_error(table.names[j], table.state(j)[1], option)
             if not table.numeric(j) or table.state(j)[0] <= 2:
                 continue
@@ -913,7 +928,7 @@ def choose_layer_columns(table, t_name=None, w_name=None):
     # and a width alone does not tell which column is the time.
     temps = {j for j in range(len(names)) if is_temperature_name(names[j])}
     texts = {j for j in range(len(names)) if table.state(j)[1]}
-    names_only = {j for j in texts if not _holds_numbers_and_text(table, j)}   # sample names
+    names_only = {j for j in texts if not _holds_numbers_and_text(table, j) or _only_dates(table, j)}
     what = "time"
     try:
         if t_col is None:
