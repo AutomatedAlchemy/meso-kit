@@ -124,7 +124,9 @@ The folder loads as the package `meso_kit` (no `__init__.py`, `simrun.load_packa
 - `diffusion fit --method layer`: time and width columns are found by whole words in the name
   (`meso_expr.choose_layer_columns`, with units in the name checked against `--unit-t` and
   `--unit-w`, default s and um; a `t` with a temperature unit right after it, `T_C` or `T (K)`,
-  is a temperature, not the time: `is_temperature_name`); an unclear table stops with exit 2 before a run folder exists (CSV only: an XLSX table is read in
+  is a temperature, not the time: `is_temperature_name`; a column given with `--t-col` or
+  `--w-col` is refused only for a cell that is neither a number nor a missing mark that pandas
+  reads, `is_number_cell`); an unclear table stops with exit 2 before a run folder exists (CSV only: an XLSX table is read in
   the worker, so the same message comes from a failed run, exit 1).
   `fit_layer` also gives the log-log exponent with its 95 % interval (t distribution); the
   `exponent` check warns when 0.5 is outside it. `--dx-cu` must be in (0, 1].

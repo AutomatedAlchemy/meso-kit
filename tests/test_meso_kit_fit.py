@@ -211,6 +211,31 @@ def test_layer_columns_a_text_column_with_a_temperature_name_is_not_the_time():
         mx.check_layer_table(text, ",", {})
 
 
+@pytest.mark.parametrize("mark", ["NULL", "null", "None", "#N/A", "<NA>", "inf", "n.d."])
+def test_layer_columns_option_naming_a_column_with_a_missing_mark_is_accepted(mark):
+    text = f"time,width\n2,8.7\n5,{mark}\n12,21.2\n"
+    options = {"t_col": "time", "w_col": "width"}
+    mx.check_layer_table(text, ",", options)                 # the worker reads the mark as missing
+    df = _frame(time=[2, 5, 12], width=[8.7, float("nan"), 21.2])
+    assert mf.pick_layer_columns(df, "time", "width") == ("time", "width")
+
+
+def test_layer_columns_option_naming_a_column_of_numbers_stored_as_text_is_accepted():
+    df = _frame(t=["2", "5", "12"], w=[4.0, 5.0, 6.0])
+    assert mf.pick_layer_columns(df, "t", "w") == ("t", "w")
+    df = _frame(t=["2", "5", "12"], w=["4", "5", "NULL"])
+    assert mf.pick_layer_columns(df, "t", "w") == ("t", "w")
+
+
+def test_layer_columns_option_naming_a_column_with_text_after_a_missing_mark_names_the_text():
+    text = "time,width\n2,8.7\n5,NULL\n12,abc\n"
+    with pytest.raises(mx.TableError, match=r"column 'width' contains text \('abc' in line 4\)"):
+        mx.check_layer_table(text, ",", {"t_col": "time", "w_col": "width"})
+    df = _frame(time=["2", "5", "x"], width=[4, 5, 6])
+    with pytest.raises(ValueError, match=r"column 'time' contains text \('x' in line 4\)"):
+        mf.pick_layer_columns(df, "time", "width")
+
+
 def test_layer_columns_option_naming_a_text_column_stops():
     df = _frame(time=[1, 2, 3], width=[4, 5, 6], note=["a", "b", "c"])
     for kwargs in ({"t_name": "note"}, {"w_name": "note"}):

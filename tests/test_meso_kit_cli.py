@@ -606,6 +606,15 @@ def test_layer_fit_columns_with_the_same_name_that_the_fit_does_not_use_still_fi
     assert "time = 'time'" in ok.stdout
 
 
+def test_layer_fit_option_naming_a_column_with_a_missing_mark_still_fits(env, tmp_path):
+    pytest.importorskip("pandas")
+    data = tmp_path / "layer.csv"
+    data.write_text("time,width\n2,8.7\n3,NULL\n5,13.0\n12,21.2\n20,inf\n")
+    ok = cli(env, "diffusion", "fit", str(data), "--method", "layer", "--t-col", "time",
+             "--w-col", "width", check=0)
+    assert "width = 'width'" in ok.stdout
+
+
 @pytest.mark.parametrize("body, line", [
     ("sep=;\ntime;width\nmin;um\n2;8.7\n5;13.0\n12;21.2\n", 3),
     ("time;width\n\n2;8,7\n\nmin;9,0\n5;13,0\n12;21,2\n", 5),

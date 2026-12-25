@@ -104,19 +104,21 @@ def _numeric_columns(df):
 def pick_layer_columns(df, t_name=None, w_name=None):
     """(time column, width column) of a layer table, see meso_expr.choose_layer_columns."""
     return mx.choose_layer_columns(list(df.columns), _numeric_columns(df), t_name, w_name,
-                                   _text_cells(df))
+                                   _text_cells(df), _text_cells(df, unreadable=True))
 
 
-def _text_cells(df):
+def _text_cells(df, unreadable=False):
     """{column name: (first cell that is text, its line in the file)} for the columns that
-    are not numbers. The line counts the header as line 1."""
+    are not numbers. The line counts the header as line 1. With unreadable, only a cell that
+    xy() cannot turn into a number counts (numbers stored as text, '2', do not)."""
     found = {}
     numeric = set(_numeric_columns(df))
     for col in df.columns:
         if col in numeric:
             continue
         for i, value in enumerate(df[col]):
-            if isinstance(value, str) and value.strip():
+            if isinstance(value, str) and value.strip() and not (
+                    unreadable and mx.is_number_cell(value)):
                 found[col] = (value.strip(), i + 2)
                 break
     return found

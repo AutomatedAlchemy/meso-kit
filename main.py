@@ -210,7 +210,8 @@ Video 3, Ising at three temperatures, one snapshot every 5 sweeps:
     If that does not decide, the fit stops and names the columns (exit 2 for a CSV; an XLSX table
     fails in the run with the same message, exit 1 and a failed run folder). Then give
     `--t-col NAME --w-col NAME`. Spaces around header names are ignored. Two names that differ
-    only in those spaces stop the fit with exit 2.
+    only in those spaces stop the fit with exit 2. A column given with `--t-col` or `--w-col` that
+    holds text (other than a missing mark such as n.d. or NULL) stops it too.
   - `--unit-t s|min|h|d` (default s, seconds) and `--unit-w um|nm|mm|m` (default um). Ask the user
     for the units when the table does not name them: minutes read as seconds give a k 60 times too
     large. A unit in the column name that contradicts the option or the default stops the fit.

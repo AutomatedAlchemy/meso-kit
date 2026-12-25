@@ -196,7 +196,9 @@ Columns and units:
   is still a time. If the kit cannot tell, it stops and
   names the columns it found. Choose them with `--t-col NAME --w-col NAME`. A name with a power
   or a root (`w^2`, `sqrt time`, `t^0.5`) is never taken as time or width. A row of units under
-  the header makes the column text: the kit names the cell and asks you to remove the row.
+  the header makes the column text: the kit names the cell and asks you to remove the row. This
+  also holds for a column given with `--t-col` or `--w-col`. A missing mark in it (an empty cell,
+  `n.d.`, `NULL`, `#N/A`) leaves the row out of the fit and is not text.
 - The time unit is seconds unless you give `--unit-t s|min|h|d`. The width unit is micrometres
   unless you give `--unit-w m|mm|um|nm`. A table in minutes without `--unit-t min` gives a k that
   is 60 times too large. A column name with a unit that contradicts the option (`Zeit_min`

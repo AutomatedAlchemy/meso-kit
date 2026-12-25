@@ -172,6 +172,27 @@ def missing_marks():
     return sorted({m for mark in _MISSING for m in (mark, mark.upper(), mark.capitalize())})
 
 
+# The cell texts that pandas reads as missing by itself (its default na_values).
+_PANDAS_MISSING = frozenset(("", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
+                             "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a",
+                             "nan", "null"))
+
+
+def is_number_cell(cell):
+    """True when the worker can read the cell text as a number (also inf) or takes it as a
+    missing value (empty, n.d., NULL, #N/A and the other marks pandas knows)."""
+    cell = cell.strip()
+    if cell in _PANDAS_MISSING or cell in missing_marks():
+        return True
+    if "_" in cell:                                # float() accepts 1_000, pandas does not
+        return False
+    try:
+        float(cell)
+    except ValueError:
+        return False
+    return True
+
+
 class TableError(ValueError):
     """A text table that cannot be read without guessing (main.py ends with exit code 2)."""
 
@@ -582,13 +603,17 @@ def is_transformed(name):
     return any(m in low for m in _TRANSFORMED)
 
 
-def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=None):
+def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=None,
+                         unreadable=None):
     """(time column, width column) of a layer table with the column names `cols`, of which
     `numeric` are numbers. A name given with --t-col or --w-col counts. Else the numeric
     column whose name has a time word (or a width word) as a whole word; a name that holds a
     power or a root (w^2, sqrt time) does not count. When that does not decide, a TableError
     names the columns found and the options. text_cells maps a column name to (first text
-    cell, line number) for the message about a column with fitting name that is not numeric."""
+    cell, line number) for the message about a column with fitting name that is not numeric.
+    unreadable is the same for the cells that the worker cannot read as a number or a missing
+    mark: a column given by option is refused only when it is in there (without it, when it is
+    not numeric)."""
     for given in (t_name, w_name):
         if given and given not in cols:
             raise TableError(f"column {given!r} not found; columns: {list(cols)}")
@@ -598,8 +623,9 @@ def choose_layer_columns(cols, numeric, t_name=None, w_name=None, text_cells=Non
 
     def choose(given, words, label, option):
         if given:
-            if given not in numeric:
-                cell, line = (text_cells or {}).get(given, (None, None))
+            if given not in numeric and (unreadable is None or given in unreadable):
+                cell, line = ((text_cells if unreadable is None else unreadable) or {}).get(
+                    given, (None, None))
                 where = f" ({cell!r} in line {line})" if cell is not None else ""
                 raise TableError(f"column {given!r} contains text{where}; the fit needs numbers "
                                  f"only. Remove the row of units or other text and put the "
@@ -713,17 +739,19 @@ def check_layer_table(text, sep, params):
     names = [c.strip() for c in rows[0]]
     numeric_idx = numeric_columns(rows[1:])
     numeric = [names[j] for j in sorted(numeric_idx) if j < len(names)]
-    text_cells = {}
+    text_cells, unreadable = {}, {}
     for j, name in enumerate(names):
         if j in numeric_idx:
             continue
         for r, line in zip(rows[1:], lines[1:]):
             cell = r[j].strip() if j < len(r) else ""
             if cell and cell.lower() not in _MISSING and not _cell_kind(cell):
-                text_cells[name] = (cell, line)
-                break
+                text_cells.setdefault(name, (cell, line))
+                if not is_number_cell(cell):
+                    unreadable[name] = (cell, line)
+                    break
     t_col, w_col = choose_layer_columns(names, numeric, params.get("t_col"), params.get("w_col"),
-                                        text_cells)
+                                        text_cells, unreadable)
     layer_units(params, t_col, w_col)
     j = names.index(t_col)
     times = []
